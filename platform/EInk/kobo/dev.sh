@@ -5,7 +5,7 @@
 # See platform/EInk/notes.txt.
 set -eu
 
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 WORK=$ROOT/.eink
 EMULATOR=${EINK_EMULATOR:-$WORK/eink-emulator}
 EMULATOR_COMMIT=a991abe
@@ -18,8 +18,8 @@ SSH_PORT=${EINK_SSH_PORT:-2222}
 MODEL=tolino-shine-5
 FIRMWARE=5.12.232736
 DEVICE_DIR=/mnt/onboard/.adds/eduke32
-# What einkbuild.sh stages for the release archive.
-STAGED=$WORK/package/root/.adds/eduke32
+# What package.sh stages for the release archive.
+STAGED=$WORK/package/kobo/.adds/eduke32
 
 on_device() {
 	ssh -i "$EMULATOR/build/ssh/id_ed25519" -p "$SSH_PORT" -F /dev/null -o LogLevel=ERROR \
@@ -47,7 +47,7 @@ setup() {
 
 # Cross-compiles (fetching the toolchain the first time) and stages the reader's files.
 package() {
-	"$ROOT/platform/einkbuild.sh"
+	"$ROOT/platform/EInk/kobo/package.sh"
 }
 
 boot() {

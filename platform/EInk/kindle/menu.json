@@ -1,0 +1,9 @@
+{
+	"items": [
+	{
+		"name": "EDuke32",
+		"priority": 0,
+		"action": "/mnt/us/extensions/eduke32/eduke32.sh"
+	}
+	]
+}

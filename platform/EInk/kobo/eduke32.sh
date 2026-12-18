@@ -41,6 +41,7 @@ fi
 ) &
 
 # Game data, settings and saved games all live in this folder.
+export HOME="$PWD"
 ./eduke32 -usecwd -nosetup >>launcher.log 2>&1
 
 sync
