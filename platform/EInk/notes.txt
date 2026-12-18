@@ -1,26 +1,40 @@
 EDuke32 on e-ink readers (experimental)
 =======================================
 
-This build runs on Kobo e-readers, and the Tolino models that are Kobos inside, in place
-of the reader's own software. So far it has only run in an emulator (a Tolino Shine 5,
-which is a Kobo Clara BW inside), not on a real device.
+This build runs on Kobo e-readers, the Tolino models that are Kobos inside, and Kindles.
+So far it has only run in an emulator (a Tolino Shine 5, which is a Kobo Clara BW
+inside), not on a real device. The Kindle version has never been run at all.
 
-Installing
-----------
+Installing on a Kobo
+--------------------
 
 1. Install NickelMenu (https://github.com/pgaskin/NickelMenu). It needs firmware 4.6 or
    later and does not support firmware 5; on firmware 5 start eduke32.sh some other way,
    such as over SSH.
-2. Connect the reader over USB and extract eduke32-kobo-r<revision>.zip at the top of its
+2. Connect the reader over USB and extract eduke32-<version>-kobo.zip at the top of its
    storage. This adds .adds/eduke32/ and the menu entry .adds/nm/eduke32. The .adds
    folder is hidden on most systems.
 3. Copy the game's data file (DUKE3D.GRP, from the shareware or the full version) into
    .adds/eduke32/. Settings, saved games and eduke32.log end up in the same folder.
 4. Eject the reader and choose EDuke32 in the NickelMenu menu.
 
-Leave the game from its menu (Quit), or press the power button. The reader then restarts
-into its normal software. The shareware version shows a few closing screens first; tap OK
-to go through them.
+The game runs in place of the reader's own software. Leave it from its menu (Quit), or
+press the power button. The reader then restarts into its normal software. The shareware
+version shows a few closing screens first; tap OK to go through them.
+
+Installing on a Kindle
+----------------------
+
+1. The Kindle needs a jailbreak and KUAL
+   (https://www.mobileread.com/forums/showthread.php?t=203326).
+2. Connect the reader over USB and extract eduke32-<version>-kindle.zip at the top of its
+   storage. This adds extensions/eduke32/.
+3. Copy the game's data file (DUKE3D.GRP) into extensions/eduke32/. Settings, saved games
+   and eduke32.log end up in the same folder.
+4. Eject the reader and choose EDuke32 in KUAL.
+
+The Kindle's own software stays in memory, paused, and gets the screen back when the game
+is left from its menu (Quit) or with the power button.
 
 Playing
 -------
@@ -43,19 +57,36 @@ The picture is black and white only, because that is the one kind of update an e
 panel can show several times a second. Menus are drawn with more contrast than play, so
 that their lettering stays readable. Sound is off by default (Options, Sound).
 
+How much of the world's textures is drawn is under Options, Display setup, Textures:
+
+  Faded     the default. Walls, floors, ceilings and sky are drawn in an even light and
+            faded most of the way to white, so that their darker detail is left as light
+            gray, with a black line wherever a surface ends.
+  Outline   the same lines on plain white, with no textures at all. The cleanest picture
+            and the fastest, but it hides what a texture would tell you, such as which
+            floor is slime.
+  Full      the game as it is on any other screen, in shades of gray made of dots.
+
+Enemies, items, signs, fences and your weapon are pictures in all three. The setting is
+"r_wireframe" in settings.cfg: 1, 2 and 0 in the order above. Maps that stack rooms over
+rooms always get the full textures.
+
 Settings
 --------
 
-A file named "settings" in .adds/eduke32/ can hold one of these per line:
+A file named "settings" in the game's folder can hold one of these per line:
 
-  EDUKE32_EINK_ROTATION=0..3   which way up the picture is, as a framebuffer rotation.
-                               The default is a quarter turn on from upright; if the
-                               picture is upside down for you, add or subtract 2.
+  EDUKE32_EINK_ROTATION=0..3   which way up the picture is: on a Kobo as a framebuffer
+                               rotation, on a Kindle as quarter turns. The default is a
+                               quarter turn on from upright; if the picture is upside
+                               down for you, add or subtract 2.
   EDUKE32_EINK_INTERVAL=120    the least time between two screen updates, in
                                milliseconds. Lower is smoother until the panel cannot
                                keep up and the picture starts to lag behind.
-  EDUKE32_EINK_WAVEFORM=du     how the panel is driven: du (default), a2 (faster on some
-                               panels, with more ghosting) or auto.
+  EDUKE32_EINK_WAVEFORM=du     how the panel is driven: du (the default on a Kobo), a2
+                               (faster on some panels, with more ghosting; Kobo only) or
+                               auto (the default on a Kindle, which then picks its own
+                               fast waveform for a black-and-white picture).
   EDUKE32_EINK_GAMMA=160       how much the dark end of the picture is lifted, in
                                hundredths; 100 leaves the game's own brightness alone.
 
@@ -69,32 +100,48 @@ more than 512 pixels wide (3x on a 1448x1072 screen). Higher is faster.
 Supported readers
 -----------------
 
-Readers whose screen driver is mxc_epdc_fb with the "V2" update call (Kobo Mk.7 and later
+Kobo: readers whose screen driver is mxc_epdc_fb with the "V2" update call (Mk.7 and later
 i.MX boards: Clara HD, Forma, Libra, Nia, Libra 2, Clara 2E) or hwtcon (MediaTek: Clara
 BW/Colour, Libra Colour, Elipsa 2E). Older Kobos and the Elipsa and Sage are not. The
 touch layout has a table entry for the Libra 2 and a default for the rest.
 
+Kindle: the program tries the screen update calls of every generation from the Kindle
+Touch on and keeps the one the reader accepts. It needs Linux 2.6.33 or later, which
+leaves out the Kindle Touch and the first Paperwhite; the Paperwhite 2 and later have it.
+
+The program is the same file for all of them: it is statically linked, so it does not
+depend on the C library a reader carries.
+
 Building
 --------
 
-  platform/einkbuild.sh
+  platform/EInk/kobo/package.sh
+  platform/EInk/kindle/package.sh
 
-fetches the "kobo" cross-compiler from koxtoolchain's releases and the SDL2 source,
-builds both the library and the game, and writes eduke32-kobo-r<revision>.zip. Everything
-it downloads or builds is kept in .eink/. To build by hand with the compiler on PATH:
+Either runs platform/einkbuild.sh, which fetches the "kobo" cross-compiler from
+koxtoolchain's releases and the SDL2 source and builds both the library and the game
+(eduke32.eink), and then writes eduke32-<version>-kobo.zip or eduke32-<version>-kindle.zip
+at the top of the repository, or in the folder DIST names. The version is "r" and the
+number of commits unless EDUKE32_VERSION is set. --skip-build packages the program that is
+already built. Everything downloaded or built along the way is kept in .eink/. To build by
+hand with the compiler on PATH and SDL2 in .eink/prefix:
 
   make PLATFORM=EINK eduke32.eink
 
-platform/EInk/dev.sh runs the result in eink-emulator (https://github.com/katadelos/eink-emulator),
-a QEMU fork that boots stock reader firmware:
+On GitHub, .github/workflows/eink.yml builds both archives whenever the eink-port branch
+is pushed (they are attached to the workflow run), and publishes them as a release when a
+tag starting with "eink-" is pushed.
 
-  platform/EInk/dev.sh setup     # emulator (builds QEMU) and firmware download; ~3 GB
-  platform/EInk/dev.sh boot      # headless; returns when SSH answers (a minute or two)
-  platform/EInk/dev.sh run       # build, copy over, start
-  platform/EInk/dev.sh shot /tmp/screen.png
-  platform/EInk/dev.sh tap 156 385
-  platform/EInk/dev.sh shell tail /mnt/onboard/.adds/eduke32/eduke32.log
-  platform/EInk/dev.sh off
+platform/EInk/kobo/dev.sh runs the Kobo package in eink-emulator
+(https://github.com/katadelos/eink-emulator), a QEMU fork that boots stock reader firmware:
+
+  platform/EInk/kobo/dev.sh setup     # emulator (builds QEMU) and firmware download; ~3 GB
+  platform/EInk/kobo/dev.sh boot      # headless; returns when SSH answers (a minute or two)
+  platform/EInk/kobo/dev.sh run       # build, copy over, start
+  platform/EInk/kobo/dev.sh shot /tmp/screen.png
+  platform/EInk/kobo/dev.sh tap 156 385
+  platform/EInk/kobo/dev.sh shell tail /mnt/onboard/.adds/eduke32/eduke32.log
+  platform/EInk/kobo/dev.sh off
 
 EINK_EMULATOR names an existing checkout of the emulator to use instead of .eink/eink-emulator,
 EINK_MACHINE the instance in it, EINK_SSH_PORT the port to reach it on (default 2222), and
