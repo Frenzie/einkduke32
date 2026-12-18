@@ -421,7 +421,8 @@ bool einkInit(void)
     else if (waveform && !Bstrcasecmp(waveform, "auto"))
         panel.waveform = WAVEFORM_AUTO;
 
-    panel.interval = env_int("EDUKE32_EINK_INTERVAL", 120, 0, 5000);
+    // 12 pictures a second at most; fewer when drawing one takes longer than this
+    panel.interval = env_int("EDUKE32_EINK_INTERVAL", 80, 0, 5000);
 
     size_t const canvasBytes = (size_t)panel.canvas.x * panel.canvas.y;
     canvas_cur  = (uint8_t *)Xmalloc(canvasBytes);

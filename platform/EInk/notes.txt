@@ -105,9 +105,10 @@ A file named "settings" in the game's folder can hold one of these per line:
                                rotation, on a Kindle as quarter turns. The default is a
                                quarter turn on from upright; if the picture is upside
                                down for you, add or subtract 2.
-  EDUKE32_EINK_INTERVAL=120    the least time between two screen updates, in
-                               milliseconds. Lower is smoother until the panel cannot
-                               keep up and the picture starts to lag behind.
+  EDUKE32_EINK_INTERVAL=80     the least time between two screen updates, in
+                               milliseconds: 80 is 12 updates a second at most, 40 is
+                               25. If the panel cannot keep up and the picture lags
+                               behind what you do, raise it.
   EDUKE32_EINK_WAVEFORM=du     how the panel is driven: du (the default on a Kobo), a2
                                (faster on some panels, with more ghosting; Kobo only) or
                                auto (the default on a Kindle, which then picks its own
