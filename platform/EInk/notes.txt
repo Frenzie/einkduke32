@@ -96,6 +96,11 @@ Bold enemies, in the same menu and on by default, draws living enemies darker an
 black line around them, so that they stand out from what is behind them
 ("r_spriteoutline" in settings.cfg).
 
+Soft light, also there and on by default, takes away most of the game's darkening with
+distance and half of the dark of dim places, which otherwise turn into one black patch
+("r_softlight" in settings.cfg). It shows most with Full textures; Faded has an even
+light of its own.
+
 Settings
 --------
 

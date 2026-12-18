@@ -650,6 +650,9 @@ static MenuEntry_t ME_DISPLAYSETUP_WIREFRAME = MAKE_MENUENTRY( "Textures:", &MF_
 // Living enemies darker and with a black line around them.
 static MenuOption_t MEO_DISPLAYSETUP_SPRITEOUTLINE = MAKE_MENUOPTION( &MF_Redfont, &MEOS_OffOn, &r_spriteoutline );
 static MenuEntry_t ME_DISPLAYSETUP_SPRITEOUTLINE = MAKE_MENUENTRY( "Bold enemies:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_DISPLAYSETUP_SPRITEOUTLINE, Option );
+// Less darkening with distance and in dark places.
+static MenuOption_t MEO_DISPLAYSETUP_SOFTLIGHT = MAKE_MENUOPTION( &MF_Redfont, &MEOS_OffOn, &r_softlight );
+static MenuEntry_t ME_DISPLAYSETUP_SOFTLIGHT = MAKE_MENUENTRY( "Soft light:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_DISPLAYSETUP_SOFTLIGHT, Option );
 #endif
 
 
@@ -862,6 +865,7 @@ static MenuEntry_t *MEL_DISPLAYSETUP[] = {
 #ifdef EDUKE32_EINK
     &ME_DISPLAYSETUP_WIREFRAME,
     &ME_DISPLAYSETUP_SPRITEOUTLINE,
+    &ME_DISPLAYSETUP_SOFTLIGHT,
 #endif
 #if !defined EDUKE32_RETAIL_MENU && defined USE_OPENGL
     &ME_DISPLAYSETUP_RENDERER,

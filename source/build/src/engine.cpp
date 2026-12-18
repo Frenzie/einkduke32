@@ -137,9 +137,11 @@ int32_t r_fpgrouscan = 1;
 // faded textures with outlines; see "Outline drawing"
 int32_t r_wireframe = 1;
 int32_t r_spriteoutline = 1;
+int32_t r_softlight = 1;
 #else
 int32_t r_wireframe = 0;
 int32_t r_spriteoutline = 0;
+int32_t r_softlight = 0;
 #endif
 int32_t r_displayindex = 0;
 int32_t r_borderless = 2;

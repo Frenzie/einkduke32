@@ -246,9 +246,20 @@ static FORCE_INLINE int32_t getpalookup(int32_t davis, int32_t dashade)
 // distance, so that what is left of them after fading is their detail and not the dark.
 extern int32_t wire_evenlight;
 
+// With r_softlight the world is drawn with a quarter of its darkening with distance and
+// half of its own dark: on a display with few shades the far end of a corridor and the
+// corners of a dim room are otherwise one black patch.
+extern int32_t r_softlight;
+
 static FORCE_INLINE int32_t getpalookupsh(int32_t davis)
 {
-    return (wire_evenlight ? getpalookup(0, globalshade) >> 2 : getpalookup(davis, globalshade)) << 8;
+    if (wire_evenlight)
+        return (getpalookup(0, globalshade) >> 2) << 8;
+
+    if (r_softlight)
+        return getpalookup(davis >> 2, globalshade > 0 ? globalshade >> 1 : globalshade) << 8;
+
+    return getpalookup(davis, globalshade) << 8;
 }
 
 void dorotspr_handle_bit2(int32_t *sx, int32_t *sy, int32_t *z, int32_t dastat,
