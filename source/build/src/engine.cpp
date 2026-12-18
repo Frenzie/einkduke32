@@ -131,6 +131,14 @@ uint32_t r_screenxy = 0;
 
 int32_t r_rotatespriteinterp = 1;
 int32_t r_fpgrouscan = 1;
+
+// The classic renderer's world as white surfaces with black edges instead of textures.
+#ifdef EDUKE32_EINK
+// faded textures with outlines; see "Outline drawing"
+int32_t r_wireframe = 1;
+#else
+int32_t r_wireframe = 0;
+#endif
 int32_t r_displayindex = 0;
 int32_t r_borderless = 2;
 int32_t r_windowpositioning = 1;
@@ -4483,9 +4491,329 @@ static int32_t should_clip_fwall(int32_t x1, int32_t x2)
 #endif
 
 //
+// Outline drawing (internal)
+//
+// With r_wireframe 2 the classic renderer leaves the textures off walls, floors, ceilings
+// and sky: they are filled white, and get a black line where a surface ends. Sprites and
+// masked walls are drawn over that as always. A display that shows two shades well and
+// the rest badly, such as e-paper, gets a picture it can show; and there is far less to
+// draw. With r_wireframe 1 the textures are drawn and then faded most of the way to
+// white, under the same black lines.
+//
+// The lines come from what the renderer has at hand while it draws a bunch of walls: for
+// every screen column the row where a wall starts and ends (uplc, dplc, uwall, dwall),
+// and the rows not yet covered by anything nearer (umost, dmost). That gives hidden-line
+// removal for free.
+//
+
+// The right ends the previous wall of a bunch drew a line down, and those of this wall,
+// so that the corner between two walls gets one line rather than two side by side.
+static struct wireends_t
+{
+    int32_t x, n;
+    int16_t y0[2], y1[2];
+} wire_prev, wire_cur;
+
+// Which ends of the wall being drawn get a line: 1 is the left, 2 the right.
+static int32_t wire_ends;
+
+// r_wireframe as it applies to the bunch being drawn.
+static int32_t wire_mode;
+
+int32_t wire_evenlight;
+
+// For every colour of the palette, the colour nearest to it faded towards white.
+static uint8_t wire_fade[256];
+static int32_t wire_fadeready;
+
+#define WIRE_FADEFROM 110  // of 255: tones no darker than this turn white
+#define WIRE_FADEKEEP 256  // of 256: how much of the rest of the darkness stays
+
+static void wire_initfade(void)
+{
+    for (int i = 0; i < 256; i++)
+    {
+        uint8_t const *const c = &palette[i*3];
+
+        // How dark the colour is and how dark it is to be. The lighter tones go all the
+        // way to white, so that what stays of a texture is its darker detail, and that as
+        // a light grey.
+        int32_t const dark = 255 - ((c[0]*77 + c[1]*150 + c[2]*29) >> 8);
+        int32_t const left = max(dark - WIRE_FADEFROM, 0) * WIRE_FADEKEEP >> 8;
+
+        if (left == 0)
+        {
+            wire_fade[i] = whitecol;
+            continue;
+        }
+
+        wire_fade[i] = paletteGetClosestColor(255 - (255-c[0]) * left / dark, 255 - (255-c[1]) * left / dark,
+                                              255 - (255-c[2]) * left / dark);
+    }
+
+    wire_fadeready = 1;
+}
+
+static inline int32_t wire_active(void)
+{
+#ifdef YAX_ENABLE
+    // Maps with rooms over rooms draw their levels over one another in ways that a
+    // filled surface would cover up, so those keep their textures.
+    if (numyaxbunches > 0)
+        return 0;
+#endif
+    if (r_wireframe == 1 && !wire_fadeready)
+        wire_initfade();
+
+    return r_wireframe;
+}
+
+// Rows y0 up to but not including y1 of one column.
+static inline void wire_vspan(int32_t const x, int32_t y0, int32_t y1, char const col)
+{
+    y0 = max(y0, 0);
+    y1 = min(y1, ydimen);
+
+    if (y1 <= y0)
+        return;
+
+    auto p = (char *)(ylookup[y0] + x + frameoffset);
+
+    for (; y0 < y1; ++y0, p += bytesperline)
+        *p = col;
+}
+
+// Rows y0 up to but not including y1 of one column of a surface: white, or what was
+// drawn there faded.
+static inline void wire_surface(int32_t const x, int32_t y0, int32_t y1)
+{
+    if (wire_mode != 1)
+    {
+        wire_vspan(x, y0, y1, whitecol);
+        return;
+    }
+
+    y0 = max(y0, 0);
+    y1 = min(y1, ydimen);
+
+    if (y1 <= y0)
+        return;
+
+    auto p = (uint8_t *)(ylookup[y0] + x + frameoffset);
+
+    for (; y0 < y1; ++y0, p += bytesperline)
+        *p = wire_fade[*p];
+}
+
+// One column's share of a line that runs along a row array, as far as that lies in rows
+// top to bot: its own row, and where the line is steep the rows that join it to the
+// columns on either side. Those go on the side of the line that the surface is on, below
+// it (under 0) or above it (under 1), which is the side this column has to draw on.
+static inline void wire_edge(const int16_t *const rows, int32_t const offset, int32_t const x, int32_t const x1,
+                             int32_t const x2, int32_t const top, int32_t const bot, int32_t const under)
+{
+    // A row at the very top or bottom is where the renderer parks an edge that is off
+    // the screen.
+    if (rows[x] <= 0 || rows[x] >= ydimen)
+        return;
+
+    int32_t const a = rows[x] + offset;
+    int32_t const l = x > x1 ? rows[x-1] + offset : a;
+    int32_t const r = x < x2 ? rows[x+1] + offset : a;
+
+    if (under)
+        wire_vspan(x, max(min(a, min(l, r) + 1), top), min(a + 1, bot), blackcol);
+    else
+        wire_vspan(x, max(a, top), min(max(a, max(l, r) - 1) + 1, bot), blackcol);
+}
+
+// What ceilscan and florscan would texture.
+static void wire_fill(int32_t const x1, int32_t const x2, int32_t const dastat)
+{
+    for (int x = x1; x <= x2; x++)
+    {
+        if (dastat == 0)
+            wire_surface(x, umost[x], min<int>(uplc[x], dmost[x]));
+        else
+            wire_surface(x, max<int>(dplc[x], umost[x]), dmost[x]);
+    }
+}
+
+// A bunch's ceiling (dastat 0) or floor (1), in place of ceilscan, florscan, grouscan and
+// parascan or after them, and leaving alone what those would leave alone.
+static void wire_plane(int32_t const bunch, int32_t const sectnum, int32_t const dastat)
+{
+    auto const sec = (usectorptr_t)&sector[sectnum];
+
+    int32_t const stat   = dastat ? sec->floorstat : sec->ceilingstat;
+    int32_t       picnum = dastat ? sec->floorpicnum : sec->ceilingpicnum;
+
+    if ((unsigned)picnum >= MAXTILES)
+        picnum = 0;
+
+    if ((stat&3) == 2)
+    {
+        // seen from behind
+        if (dastat == 0 ? globalposz <= getceilzofslope(sectnum, globalposx, globalposy)
+                        : globalposz >= getflorzofslope(sectnum, globalposx, globalposy))
+            return;
+
+        tileUpdatePicnum(&picnum, sectnum);
+    }
+    else if ((stat&1) == 0)
+    {
+        if ((dastat == 0 ? sec->ceilingz - globalposz : globalposz - sec->floorz) > 0)
+            return;
+
+        tileUpdatePicnum(&picnum, 0);
+    }
+    else
+    {
+        // Sky, which a bunch only draws over its walls that have none beyond them.
+        tileUpdatePicnum(&picnum, sectnum);
+        setgotpic(picnum);
+
+        if (tilesiz[picnum].y == 0)
+            return;
+
+        for (int z = bunchfirst[bunch]; z >= 0; z = bunchp2[z])
+        {
+            int32_t const wallnum     = thewall[z];
+            int32_t const nextsectnum = wall[wallnum].nextsector;
+
+            if (nextsectnum < 0 || (wall[wallnum].cstat&32)
+                || ((dastat ? sector[nextsectnum].floorstat : sector[nextsectnum].ceilingstat)&1) == 0)
+                wire_fill(xb1[z], xb2[z], dastat);
+        }
+
+        return;
+    }
+
+    setgotpic(picnum);
+
+    // An empty tile is how a map leaves a hole for a mirror.
+    if (tilesiz[picnum].x <= 0 || tilesiz[picnum].y <= 0)
+        return;
+
+    wire_fill(xb1[bunchfirst[bunch]], xb2[bunchlast[bunch]], dastat);
+}
+
+// Whether two walls that share a corner run on so straight, and are so alike, that the
+// corner is not worth a line.
+static int32_t wire_smooth(int32_t const w1, int32_t const w2)
+{
+    auto const a = (uwallptr_t)&wall[w1];
+    auto const b = (uwallptr_t)&wall[w2];
+
+    if (a->point2 != w2 || a->nextsector != b->nextsector || a->picnum != b->picnum || ((a->cstat^b->cstat)&32))
+        return 0;
+
+    auto const c = (uwallptr_t)&wall[b->point2];
+
+    double const x1 = b->x - a->x, y1 = b->y - a->y;
+    double const x2 = c->x - b->x, y2 = c->y - b->y;
+    double const cross = x1*y2 - y1*x2;
+
+    // within seven degrees or so
+    return x1*x2 + y1*y2 > 0 && cross*cross*64 <= (x1*x1 + y1*y1) * (x2*x2 + y2*y2);
+}
+
+// Sets up the two above for wall z of a bunch; prevz is the wall before it, if any.
+static void wire_beginwall(int32_t const z, int32_t const prevz)
+{
+    wire_prev   = wire_cur;
+    wire_cur.x  = xb2[z];
+    wire_cur.n  = 0;
+    wire_ends   = 0;
+
+    // A wall that runs off the side of the view does not end there.
+    if (xb1[z] > 0 && (prevz < 0 || !wire_smooth(thewall[prevz], thewall[z])))
+        wire_ends |= 1;
+
+    if (xb2[z] < xdimen-1 && (bunchp2[z] < 0 || !wire_smooth(thewall[z], thewall[bunchp2[z]])))
+        wire_ends |= 2;
+}
+
+// A wall, or the part of one above or below an opening, in place of wallscan or after it.
+static void wire_wallscan(int32_t const x1, int32_t x2, const int16_t *uwal, const int16_t *dwal)
+{
+#ifdef YAX_ENABLE
+    if (g_nodraw)
+        return;
+#endif
+    setgotpic(globalpicnum);
+    if (globalshiftval < 0)
+        return;
+
+    int32_t const wallx2 = x2;
+
+    if (x2 >= xdim)
+        x2 = xdim-1;
+
+    vec2_16_t const tsiz = tilesiz[globalpicnum];
+
+    if ((tsiz.x <= 0) || (tsiz.y <= 0)) return;
+    if ((uwal[x1] > ydimen) && (uwal[x2] > ydimen)) return;
+    if ((dwal[x1] < 0) && (dwal[x2] < 0)) return;
+
+    for (int x = x1; x <= x2; x++)
+    {
+        int32_t const top = max(uwal[x], umost[x]);
+        int32_t const bot = min(dwal[x], dmost[x]);
+
+        if (bot <= top)
+            continue;
+
+        wire_surface(x, top, bot);
+        wire_edge(uwal, 0, x, x1, x2, top, bot, 0);
+        wire_edge(dwal, -1, x, x1, x2, top, bot, 1);
+
+        if (x == x1 && (wire_ends&1))
+        {
+            // less what the wall before this one drew in the column next to it
+            int32_t y = top;
+
+            if (wire_prev.x >= x1-1)
+                for (int i = 0; i < wire_prev.n; i++)
+                {
+                    wire_vspan(x, y, min<int>(bot, wire_prev.y0[i]), blackcol);
+                    y = max<int>(y, wire_prev.y1[i]);
+                }
+
+            wire_vspan(x, y, bot, blackcol);
+        }
+
+        if (x == wallx2 && (wire_ends&2))
+        {
+            wire_vspan(x, top, bot, blackcol);
+
+            if (wire_cur.n < 2)
+            {
+                wire_cur.y0[wire_cur.n] = top;
+                wire_cur.y1[wire_cur.n] = bot;
+                wire_cur.n++;
+            }
+        }
+    }
+}
+
+//
 // drawalls (internal)
 //
+static void classicDrawBunch(int32_t bunch);
+
 static void classicDrawBunches(int32_t bunch)
+{
+    wire_mode      = wire_active();
+    wire_evenlight = (wire_mode == 1);
+
+    classicDrawBunch(bunch);
+
+    // what is drawn between bunches and after them is no business of the above
+    wire_evenlight = 0;
+}
+
+static void classicDrawBunch(int32_t bunch)
 {
     int32_t i, x;
 
@@ -4495,6 +4823,8 @@ static void classicDrawBunches(int32_t bunch)
     auto const sec = (usectorptr_t)&sector[sectnum];
 
     uint8_t andwstat1 = 0xff, andwstat2 = 0xff;
+
+    const int32_t wire = wire_mode;
 
     for (; z>=0; z=bunchp2[z]) //uplc/dplc calculation
     {
@@ -4574,12 +4904,17 @@ static void classicDrawBunches(int32_t bunch)
                 yax_nomaskpass==1 || !bitmap_test(yax_gotsector, sectnum))
 #endif
         {
-            if ((sec->ceilingstat&3) == 2)
+            if (wire == 2)
+                ;
+            else if ((sec->ceilingstat&3) == 2)
                 grouscan(xb1[bunchfirst[bunch]],xb2[bunchlast[bunch]],sectnum,0);
             else if ((sec->ceilingstat&1) == 0)
                 ceilscan(xb1[bunchfirst[bunch]],xb2[bunchlast[bunch]],sectnum);
             else
                 parascan(0,bunch);
+
+            if (wire)
+                wire_plane(bunch, sectnum, 0);
         }
 
         if ((andwstat2&12) != 12)   //draw floors
@@ -4589,20 +4924,32 @@ static void classicDrawBunches(int32_t bunch)
                 yax_nomaskpass==1 || !bitmap_test(yax_gotsector, sectnum))
 #endif
         {
-            if ((sec->floorstat&3) == 2)
+            if (wire == 2)
+                ;
+            else if ((sec->floorstat&3) == 2)
                 grouscan(xb1[bunchfirst[bunch]],xb2[bunchlast[bunch]],sectnum,1);
             else if ((sec->floorstat&1) == 0)
                 florscan(xb1[bunchfirst[bunch]],xb2[bunchlast[bunch]],sectnum);
             else
                 parascan(1,bunch);
+
+            if (wire)
+                wire_plane(bunch, sectnum, 1);
         }
     }
 
 
     //DRAW WALLS SECTION!
-    for (z=bunchfirst[bunch]; z>=0; z=bunchp2[z])
+    wire_cur.n = 0;
+
+    int32_t prevz = -1;
+
+    for (z=bunchfirst[bunch]; z>=0; prevz=z, z=bunchp2[z])
     {
         const int32_t x1 = xb1[z], x2 = xb2[z];
+
+        if (wire)
+            wire_beginwall(z, prevz);
 
         if (umost[x2] >= dmost[x2])
         {
@@ -4681,6 +5028,12 @@ static void classicDrawBunches(int32_t bunch)
                 {
 //                    if (globparaceilclip)
                     if (getceilzofslope(sectnum, globalposx, globalposy) <= globalposz)
+                    {
+                        // where this ceiling stops and a higher one goes on
+                        if (wire && ((cz[2] < cz[0]) || (cz[3] < cz[1])))
+                            for (x=x1; x<=x2; x++)
+                                wire_edge(uplc, -1, x, x1, x2, umost[x], dmost[x], 1);
+
                         for (x=x1; x<=x2; x++)
                             if (uplc[x] > umost[x])
                                 if (umost[x] <= dmost[x])
@@ -4688,6 +5041,7 @@ static void classicDrawBunches(int32_t bunch)
                                     umost[x] = uplc[x];
                                     if (umost[x] > dmost[x]) numhits--;
                                 }
+                    }
                 }
                 else
                 {
@@ -4710,9 +5064,15 @@ static void classicDrawBunches(int32_t bunch)
                     setup_globals_wall1(wal, wal->picnum);
                     setup_globals_wall2(wal, sec->visibility, nextsec->ceilingz, sec->ceilingz);
 
-                    gotswall = 1;
-                    prepwall(z,wal);
-                    wallscan(x1,x2,uplc,dwall,swall,lwall);
+                    if (wire != 2)
+                    {
+                        gotswall = 1;
+                        prepwall(z,wal);
+                        wallscan(x1,x2,uplc,dwall,swall,lwall);
+                    }
+
+                    if (wire)
+                        wire_wallscan(x1,x2,uplc,dwall);
 
                     globalht = nullptr;
 
@@ -4792,6 +5152,12 @@ static void classicDrawBunches(int32_t bunch)
                 {
 //                    if (globparaflorclip)
                     if (getflorzofslope(sectnum, globalposx, globalposy) >= globalposz)
+                    {
+                        // the edge of a drop
+                        if (wire && ((fz[2] > fz[0]) || (fz[3] > fz[1])))
+                            for (x=x1; x<=x2; x++)
+                                wire_edge(dplc, 0, x, x1, x2, umost[x], dmost[x], 0);
+
                         for (x=x1; x<=x2; x++)
                             if (dplc[x] < dmost[x])
                                 if (umost[x] <= dmost[x])
@@ -4799,6 +5165,7 @@ static void classicDrawBunches(int32_t bunch)
                                     dmost[x] = dplc[x];
                                     if (umost[x] > dmost[x]) numhits--;
                                 }
+                    }
                 }
                 else
                 {
@@ -4824,8 +5191,14 @@ static void classicDrawBunches(int32_t bunch)
 
                     setup_globals_wall2(wal, sec->visibility, nextsec->floorz, sec->ceilingz);
 
-                    if (gotswall == 0) { gotswall = 1; prepwall(z,wal); }
-                    wallscan(x1,x2,uwall,dplc,swall,lwall);
+                    if (wire != 2)
+                    {
+                        if (gotswall == 0) { gotswall = 1; prepwall(z,wal); }
+                        wallscan(x1,x2,uwall,dplc,swall,lwall);
+                    }
+
+                    if (wire)
+                        wire_wallscan(x1,x2,uwall,dplc);
 
                     globalht = nullptr;
 
@@ -4932,8 +5305,14 @@ static void classicDrawBunches(int32_t bunch)
                                 (nextsectnum >= 0) ? nextsec->ceilingz : sec->ceilingz,
                                 (nextsectnum >= 0) ? sec->ceilingz : sec->floorz);
 
-            if (gotswall == 0) { gotswall = 1; prepwall(z,wal); }
-            wallscan(x1,x2,uplc,dplc,swall,lwall);
+            if (wire != 2)
+            {
+                if (gotswall == 0) { gotswall = 1; prepwall(z,wal); }
+                wallscan(x1,x2,uplc,dplc,swall,lwall);
+            }
+
+            if (wire)
+                wire_wallscan(x1,x2,uplc,dplc);
 
             globalht = nullptr;
 

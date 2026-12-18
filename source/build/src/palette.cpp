@@ -94,6 +94,13 @@ void videoFadeToBlack(int32_t moreopaquep)
         const int32_t dimprod = xdim*ydim;
         int32_t i = 0;
 
+#ifdef EDUKE32_EINK
+        // Half-faded is a gray that paper can only show as dots, right behind the
+        // lettering the fade is there to set off. All the way to black instead.
+        Bmemset(p, blackcol, dimprod);
+        i = dimprod;
+#endif
+
 #ifdef CLASSIC_SLICE_BY_4
         for (; i<dimprod-4; i+=4)
         {

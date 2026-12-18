@@ -241,7 +241,15 @@ static FORCE_INLINE int32_t getpalookup(int32_t davis, int32_t dashade)
     return min(max(dashade + (davis >> 8), 0), numshades - 1);
 }
 
-static FORCE_INLINE int32_t getpalookupsh(int32_t davis) { return getpalookup(davis, globalshade) << 8; }
+// Set while the classic renderer draws surfaces that are to be faded (r_wireframe 1):
+// those are drawn in an even light, with a quarter of their own shade and none for
+// distance, so that what is left of them after fading is their detail and not the dark.
+extern int32_t wire_evenlight;
+
+static FORCE_INLINE int32_t getpalookupsh(int32_t davis)
+{
+    return (wire_evenlight ? getpalookup(0, globalshade) >> 2 : getpalookup(davis, globalshade)) << 8;
+}
 
 void dorotspr_handle_bit2(int32_t *sx, int32_t *sy, int32_t *z, int32_t dastat,
                           int32_t cx1_plus_cx2, int32_t cy1_plus_cy2,
