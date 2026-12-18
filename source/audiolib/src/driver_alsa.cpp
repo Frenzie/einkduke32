@@ -24,6 +24,33 @@
 
 #include "driver_alsa.h"
 
+#ifdef EDUKE32_EINK
+
+// E-ink readers have no ALSA sequencer. The driver stays in the list, reports that
+// it could not start, and lists no ports, so nothing else needs to know.
+
+int ALSA_ClientID = 0;
+int ALSA_PortID   = 0;
+
+int ALSADrv_GetError(void) { return -1; }
+const char *ALSADrv_ErrorString(int) { return "ALSA is not available on this platform."; }
+
+int  ALSADrv_MIDI_Init(midifuncs *) { return -1; }
+void ALSADrv_MIDI_Shutdown(void) {}
+int  ALSADrv_MIDI_StartPlayback(void) { return -1; }
+void ALSADrv_MIDI_HaltPlayback(void) {}
+unsigned int ALSADrv_MIDI_GetTick(void) { return 0; }
+void ALSADrv_MIDI_SetTempo(int, int) {}
+void ALSADrv_MIDI_Lock(void) {}
+void ALSADrv_MIDI_Unlock(void) {}
+void ALSADrv_MIDI_Service(void) {}
+void ALSADrv_MIDI_QueueStart(void) {}
+void ALSADrv_MIDI_QueueStop(void) {}
+
+std::vector<alsa_mididevinfo_t> const ALSADrv_MIDI_ListPorts() { return {}; }
+
+#else
+
 #include "midi.h"
 #include "multivoc.h"
 
@@ -519,3 +546,5 @@ std::vector<alsa_mididevinfo_t> const ALSADrv_MIDI_ListPorts(void)
 
     return devices;
 }
+
+#endif  // !EDUKE32_EINK

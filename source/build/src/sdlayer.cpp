@@ -15,6 +15,10 @@
 #include "sdl_inc.h"
 #include "softsurface.h"
 
+#ifdef EDUKE32_EINK
+# include "eink.h"
+#endif
+
 #if SDL_MAJOR_VERSION >= 2
 # include "imgui.h"
 # include "imgui_impl_sdl2.h"
@@ -179,6 +183,12 @@ int32_t wm_msgbox(const char *name, const char *fmt, ...)
 #elif defined EDUKE32_TOUCH_DEVICES
     LOG_F(INFO, "wm_msgbox called. Message: %s: %s",name,buf);
     return 0;
+#elif defined EDUKE32_EINK
+    // Most of these say why the game cannot start. Without one the reader would just
+    // return to its own software.
+    LOG_F(INFO, "%s: %s", name, buf);
+    einkMessage(name, buf);
+    return 0;
 #elif defined GEKKO
     puts(buf);
     return 0;
@@ -223,7 +233,7 @@ int32_t wm_ynbox(const char *name, const char *fmt, ...)
 #elif defined _WIN32
     auto result = MessageBox(win_gethwnd(),buf,name,MB_YESNO|MB_ICONQUESTION|MB_TASKMODAL);
     return result == IDYES;
-#elif defined EDUKE32_TOUCH_DEVICES
+#elif defined EDUKE32_TOUCH_DEVICES || defined EDUKE32_EINK
     LOG_F(WARNING, "wm_ynbox called, this is bad! Message: %s: %s",name,buf);
     LOG_F(INFO, "Returning false..");
     return 0;
@@ -447,6 +457,13 @@ void sdlayer_sethints()
 #endif
 #if defined SDL_HINT_MOUSE_RELATIVE_SCALING
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SCALING, "0");
+#endif
+
+#ifdef EDUKE32_EINK
+    // SDL has no driver for an e-ink panel. It keeps a window that nobody sees, and
+    // einkpanel.cpp puts the picture on the screen.
+    setenv("SDL_VIDEODRIVER", "dummy", 1);
+    setenv("SDL_AUDIODRIVER", "dummy", 0);
 #endif
 }
 
@@ -748,6 +765,13 @@ int32_t initsystem(void)
 #endif
         wm_setapptitle(apptitle);
         g_numdisplays = SDL_GetNumVideoDisplays();
+
+#ifdef EDUKE32_EINK
+        if (!einkInit())
+            return -1;
+
+        einkTouchInit();
+#endif
     }
 
     return 0;
@@ -777,6 +801,10 @@ void uninitsystem(void)
 # if SDL_MAJOR_VERSION >= 2
     SDL_GL_UnloadLibrary();
 # endif
+#endif
+#ifdef EDUKE32_EINK
+    einkTouchUninit();
+    einkUninit();
 #endif
     SDL_Quit();
 }
@@ -1391,6 +1419,22 @@ void videoGetModes(int display)
 
     validmodecnt = 0;
 
+#ifdef EDUKE32_EINK
+    // The panel has one size. How many of its pixels a game pixel covers, and with that
+    // how much there is to draw for each frame, is the engine's upscale factor.
+    {
+        vec2_t const canvas = einkGetCanvasSize();
+
+        SDL_ADDMODE(canvas.x, canvas.y, 8, 0);
+        modeschecked = 1;
+
+        UNREFERENCED_PARAMETER(maxx);
+        UNREFERENCED_PARAMETER(maxy);
+        UNREFERENCED_PARAMETER(dispmode);
+        return;
+    }
+#endif
+
     // do fullscreen modes first
     for (i = 0; i < SDL_GetNumDisplayModes(display); i++)
     {
@@ -1459,6 +1503,27 @@ int32_t videoCheckMode(int32_t *x, int32_t *y, int32_t c, int32_t fs, int32_t fo
 #endif
        ) return -1;
 
+#ifdef EDUKE32_EINK
+    // Whatever size is asked for, such as the one from a fresh configuration, becomes the
+    // panel's own.
+    UNREFERENCED_PARAMETER(forced);
+
+    for (i = 0; i < validmodecnt; i++)
+        if (validmode[i].bpp == c)
+        {
+            *x = validmode[i].xdim;
+            *y = validmode[i].ydim;
+            return i;
+        }
+
+    UNREFERENCED_PARAMETER(fs);
+    UNREFERENCED_PARAMETER(nearest);
+    UNREFERENCED_PARAMETER(dx);
+    UNREFERENCED_PARAMETER(dy);
+    UNREFERENCED_PARAMETER(odx);
+    UNREFERENCED_PARAMETER(ody);
+    return -1;
+#else
     // fix up the passed resolution values to be multiples of 8
     // and at least 320x200 or at most MAXXDIMxMAXYDIM
     *x = clamp(*x & ~1, 320, MAXXDIM);
@@ -1499,6 +1564,7 @@ int32_t videoCheckMode(int32_t *x, int32_t *y, int32_t c, int32_t fs, int32_t fo
     *y = validmode[nearest].ydim;
 
     return nearest;
+#endif
 }
 
 char const *videoGetDisplayName(int display)
@@ -1809,6 +1875,11 @@ int setvideomode_sdlcommonpost(int32_t x, int32_t y, int32_t c, int32_t fs, int3
 int32_t videoSetMode(int32_t x, int32_t y, int32_t c, int32_t fs)
 {
     int32_t regrab = 0, ret;
+
+#ifdef EDUKE32_EINK
+    // SDL's stand-in display has no use for fullscreen modes.
+    fs = 0;
+#endif
 
     ret = setvideomode_sdlcommon(&x, &y, c, fs, &regrab);
 
@@ -2180,6 +2251,15 @@ void videoShowFrame(int32_t w)
         while (lockcount) videoEndDrawing();
     }
 
+#ifdef EDUKE32_EINK
+    {
+        // straight from the 8-bit frame to the panel; SDL's window is not involved
+        vec2_t const res = softsurface_getBufferResolution();
+        einkPresent(softsurface_getBuffer(), res.x, res.y);
+        return;
+    }
+#endif
+
     if (SDL_MUSTLOCK(sdl_surface)) SDL_LockSurface(sdl_surface);
     softsurface_blitBuffer((uint32_t*) sdl_surface->pixels, sdl_surface->format->BitsPerPixel);
     if (SDL_MUSTLOCK(sdl_surface)) SDL_UnlockSurface(sdl_surface);
@@ -2207,6 +2287,10 @@ int32_t videoUpdatePalette(int32_t start, int32_t num)
 
     if (bpp > 8)
         return 0;  // no palette in opengl
+
+#ifdef EDUKE32_EINK
+    einkSetPalette((uint8_t const *)curpalettefaded);
+#endif
 
 #ifdef USE_OPENGL
     if (!nogl)
@@ -2857,6 +2941,12 @@ int32_t handleevents(void)
         OSD_HandleWheel();
         g_mouseBits &= ~(16 | 32);
     }
+
+#ifdef EDUKE32_EINK
+    // turns touches into the SDL events read just below
+    if (einkTouchPoll())
+        quitevent = 1;
+#endif
 
     rv = handleevents_pollsdl();
 

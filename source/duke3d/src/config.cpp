@@ -282,6 +282,12 @@ void CONFIG_SetDefaults(void)
     ud.config.ShowWeapons     = 0;
     ud.config.SoundToggle     = 1;
     ud.config.VoiceToggle     = 5;  // bitfield, 1 = local, 2 = dummy, 4 = other players in DM
+#ifdef EDUKE32_EINK
+    // E-ink readers have no speaker, and mixing sound nobody hears takes time a reader's
+    // processor needs for drawing.
+    ud.config.SoundToggle     = 0;
+    ud.config.MusicToggle     = 0;
+#endif
     ud.config.useprecache     = 1;
     ud.configversion          = 0;
     ud.crosshair              = 1;

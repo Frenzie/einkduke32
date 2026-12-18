@@ -3096,7 +3096,14 @@ void P_UpdateAngles(int const playerNum, input_t &input)
     }
     else if (pPlayer->return_to_center > 0 || thisPlayer.horizRecenter)
     {
-        pPlayer->q16horiz = fix16_sadd(pPlayer->q16horiz, fix16_from_float(scaleToInterval(fix16_to_float(F16(66.666) - fix16_sdiv(pPlayer->q16horiz, F16(1.5))))));
+        // No further than the centre. At a few frames a second the step would overshoot it,
+        // and from there swing wider with every frame.
+        float const toCentre = fix16_to_float(F16(100) - pPlayer->q16horiz);
+        float       step     = scaleToInterval(fix16_to_float(F16(66.666) - fix16_sdiv(pPlayer->q16horiz, F16(1.5))));
+
+        step = toCentre >= 0.f ? min(step, toCentre) : max(step, toCentre);
+
+        pPlayer->q16horiz = fix16_sadd(pPlayer->q16horiz, fix16_from_float(step));
 
         if ((!pPlayer->return_to_center && thisPlayer.horizRecenter) || (pPlayer->q16horiz >= F16(99.9) && pPlayer->q16horiz <= F16(100.1)))
         {

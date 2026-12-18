@@ -524,6 +524,17 @@ void G_CacheMapData(void)
         }
         i++;
 
+#ifdef EDUKE32_EINK
+        // A paper screen takes longer to show a step than the step takes to load, so
+        // it gets to show only every tenth of the way.
+        if (cnt * 10 / g_precacheCount != (cntDisplayed + 1) * 10 / g_precacheCount)
+        {
+            cntDisplayed = cnt - 1;
+            pctDisplayed = min(100, tabledivide32(100 * cnt, g_precacheCount));
+            Bsprintf(tempbuf, "Loaded %d%% (%d/%d textures)\n", pctDisplayed, cnt, g_precacheCount);
+            G_DoLoadScreen(tempbuf, pctDisplayed);
+        }
+#else
         if (cntDisplayed+(i&7) < cnt-(i&7) && engineFPSLimit(true))
         {
             int const percentComplete = min(100, tabledivide32(100 * cntDisplayed, g_precacheCount));
@@ -532,6 +543,7 @@ void G_CacheMapData(void)
             Bsprintf(tempbuf, "Loaded %d%% (%d/%d textures)\n", pctDisplayed, cntDisplayed, g_precacheCount);
             G_DoLoadScreen(tempbuf, pctDisplayed);
         }
+#endif
     }
 
     Bmemset(gotpic, 0, sizeof(gotpic));

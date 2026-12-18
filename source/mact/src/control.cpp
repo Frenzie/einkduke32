@@ -23,6 +23,10 @@
 #include "android.h"
 #endif
 
+#ifdef EDUKE32_EINK
+#include "eink.h"
+#endif
+
 // TODO: add mact cvars and make this user configurable
 #define USERINPUTDELAY 500
 #define USERINPUTFASTDELAY 60
@@ -534,6 +538,18 @@ static void controlPollDevices(ControlInfo *const info)
             controlUpdateAxisState(i, info);
     }
 
+#ifdef EDUKE32_EINK
+    {
+        // the on-screen movement pad, and drags across the picture
+        int32_t move, turn, drag;
+        einkTouchGetAnalog(&move, &turn, &drag);
+
+        info->dz     -= move;
+        info->dyaw   += turn;
+        info->mousex += drag;
+    }
+#endif
+
     controlUpdateButtonStates();
 }
 
@@ -677,6 +693,17 @@ static void controlUpdateGameFunctions(void)
 {
     controlUpdateFlagsFromButtons(CONTROL_ButtonFlags);
     controlUpdateFlagsFromAxes(CONTROL_ButtonFlags);
+
+#ifdef EDUKE32_EINK
+    {
+        // the on-screen buttons
+        uint64_t functions = einkTouchGetFunctions();
+
+        for (int i = 0; functions && i < CONTROL_NUM_FLAGS; ++i, functions >>= 1)
+            if (functions & 1)
+                CONTROL_ButtonFlags[i] = 1;
+    }
+#endif
 
     CONTROL_ButtonHeldState = CONTROL_ButtonState;
     CONTROL_ButtonState = 0;

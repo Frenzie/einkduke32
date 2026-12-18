@@ -44,7 +44,7 @@ endif
 
 ifndef SUBPLATFORM
     SUBPLATFORM :=
-    ifeq ($(PLATFORM),$(filter $(PLATFORM),LINUX DINGOO GCW CAANOO))
+    ifeq ($(PLATFORM),$(filter $(PLATFORM),LINUX DINGOO GCW CAANOO EINK))
         SUBPLATFORM := LINUX
     endif
 endif
@@ -75,6 +75,10 @@ ifeq ($(PLATFORM),DARWIN)
 endif
 ifeq ($(PLATFORM),WII)
     EXESUFFIX := .elf
+endif
+ifeq ($(PLATFORM),EINK)
+    # keeps the cross-compiled program apart from a native one in the same tree
+    EXESUFFIX := .eink
 endif
 ifeq ($(PLATFORM),WINDOWS)
     EXESUFFIX := .exe
@@ -177,6 +181,11 @@ ifeq ($(PLATFORM),WII)
     CCFULLPATH = $(DEVKITPPC)/bin/$(CC)
 else ifeq ($(PLATFORM),$(filter $(PLATFORM),DINGOO GCW))
     CROSS := mipsel-linux-
+else ifeq ($(PLATFORM),EINK)
+    # E-ink readers, built with a koxtoolchain cross-compiler. See platform/einkbuild.sh.
+    EINK_CROSS ?= arm-kobo-linux-gnueabihf-
+    EINK_PREFIX ?= $(CURDIR)/.eink/prefix
+    CROSS := $(EINK_CROSS)
 endif
 
 CC := $(CROSS)gcc$(CROSS_SUFFIX)
@@ -290,6 +299,8 @@ else ifeq ($(PLATFORM),WII)
     IMPLICIT_ARCH := ppc
 else ifeq ($(PLATFORM),$(filter $(PLATFORM),DINGOO GCW))
     IMPLICIT_ARCH := mipsel
+else ifeq ($(PLATFORM),EINK)
+    IMPLICIT_ARCH := arm
 else
     ifneq ($(ARCH),)
         override ARCH := $(subst i486,i386,$(subst i586,i386,$(subst i686,i386,$(strip $(ARCH)))))
@@ -388,6 +399,14 @@ else ifeq ($(PLATFORM),WII)
 else ifeq ($(PLATFORM),$(filter $(PLATFORM),DINGOO GCW))
     override USE_OPENGL := 0
     override NOASM := 1
+else ifeq ($(PLATFORM),EINK)
+    override USE_OPENGL := 0
+    override NOASM := 1
+    override NETCODE := 0
+    override HAVE_GTK2 := 0
+    override HAVE_FLAC := 0
+    override STARTUP_WINDOW := 0
+    override SDL_STATIC := 1
 else ifeq ($(PLATFORM),$(filter $(PLATFORM),BEOS))
     override NOASM := 1
 endif
@@ -540,6 +559,10 @@ else ifeq ($(PLATFORM),WII)
     LIBDIRS += -L$(LIBOGC_LIB)
 else ifeq ($(PLATFORM),$(filter $(PLATFORM),DINGOO GCW))
     COMPILERFLAGS += -D__OPENDINGUX__
+else ifeq ($(PLATFORM),EINK)
+    COMPILERFLAGS += -DEDUKE32_EINK
+    # The readers' own C++ runtime is too old to rely on.
+    LINKERFLAGS += -static-libstdc++ -static-libgcc
 else ifeq ($(SUBPLATFORM),LINUX)
     # Locate .so files
     LINKERFLAGS += -Wl,-rpath,'$$ORIGIN' -Wl,-z,origin
@@ -921,6 +944,10 @@ ifeq ($(RENDERTYPE),SDL)
         SDLCONFIG :=
     endif
 
+    ifeq ($(PLATFORM),EINK)
+        SDLCONFIG := $(EINK_PREFIX)/bin/sdl2-config
+    endif
+
     ifneq ($(strip $(SDLCONFIG)),)
         ifeq ($(strip $(shell $(SDLCONFIG) --version $(DONT_PRINT_STDERR))),)
             override SDLCONFIG :=
@@ -989,6 +1016,8 @@ ifeq ($(PLATFORM),WINDOWS)
     # -lshfolder
 else ifeq ($(PLATFORM),WII)
     LIBS += -laesnd_tueidj -lfat -lwiiuse -lbte -lwiikeyboard -logc
+else ifeq ($(PLATFORM),EINK)
+    LIBS += -lrt -Wl,-Bstatic -latomic -Wl,-Bdynamic
 else ifeq ($(SUBPLATFORM),LINUX)
     LIBS += -lrt -latomic
 endif

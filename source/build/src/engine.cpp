@@ -11998,6 +11998,13 @@ int32_t videoSetGameMode(char davidoption, int32_t daupscaledxdim, int32_t daups
     daupscaledxdim = max(640, daupscaledxdim);
     daupscaledydim = max(400, daupscaledydim);
 
+#ifdef EDUKE32_EINK
+    // The panel has one size, which is not the one asked for. Everything below has to
+    // work with the size that is really set.
+    if (videoCheckMode(&daupscaledxdim, &daupscaledydim, dabpp, davidoption, 0) < 0)
+        return -1;
+#endif
+
     if (in3dmode() && videomodereset == 0 && (davidoption == fullscreen) && (r_displayindex == g_displayindex)
         && (xres == daupscaledxdim) && (yres == daupscaledydim) && (bpp == dabpp) && (upscalefactor == daupscalefactor))
         return 0;

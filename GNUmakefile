@@ -24,6 +24,9 @@ o := o
 ### Directories
 source := source
 obj := obj
+ifeq ($(PLATFORM),EINK)
+    obj := obj/eink
+endif
 
 ### Functions
 # Some of this still needs work--"getfiltered" takes a list of files and strips the paths off of them,
@@ -297,6 +300,10 @@ else
     engine_excl += wiibits.cpp
 endif
 
+ifneq ($(PLATFORM),EINK)
+    engine_excl += einkpanel.cpp einktouch.cpp
+endif
+
 ifneq ($(RENDERTYPE),SDL)
     engine_excl += sdlayer.cpp
 endif
@@ -565,7 +572,9 @@ duke3d_editor_miscdeps :=
 duke3d_game_orderonlydeps :=
 duke3d_editor_orderonlydeps :=
 
-ifeq ($(SUBPLATFORM),LINUX)
+ifeq ($(PLATFORM),EINK)
+    # no FLAC or ALSA on the readers
+else ifeq ($(SUBPLATFORM),LINUX)
     LIBS += -lFLAC -lasound
 endif
 

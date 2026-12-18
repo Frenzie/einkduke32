@@ -627,8 +627,14 @@ static MenuLink_t MEO_DISPLAYSETUP_COLORCORR = { MENU_COLCORR, MA_Advance, };
 static MenuEntry_t ME_DISPLAYSETUP_COLORCORR = MAKE_MENUENTRY( "Color Correction", &MF_Redfont, &MEF_BigOptionsRt, &MEO_DISPLAYSETUP_COLORCORR, Link );
 
 
+#ifdef EDUKE32_EINK
+// A reader's screen has far more pixels than its processor can fill several times a second.
+static char const *MEOSN_DISPLAYSETUP_UPSCALING[] = { "2x", "3x", "4x", "5x" };
+static int32_t MEOSV_DISPLAYSETUP_UPSCALING[] = { 2, 3, 4, 5 };
+#else
 static char const *MEOSN_DISPLAYSETUP_UPSCALING[] = { "None", "2x" };
 static int32_t MEOSV_DISPLAYSETUP_UPSCALING[] = { 1, 2 };
+#endif
 static MenuOptionSet_t MEOS_DISPLAYSETUP_UPSCALING = MAKE_MENUOPTIONSET( MEOSN_DISPLAYSETUP_UPSCALING, MEOSV_DISPLAYSETUP_UPSCALING, 0x0 );
 static MenuOption_t MEO_DISPLAYSETUP_UPSCALING = MAKE_MENUOPTION( &MF_Redfont, &MEOS_DISPLAYSETUP_UPSCALING, &ud.detail );
 static MenuEntry_t ME_DISPLAYSETUP_UPSCALING = MAKE_MENUENTRY( "Upscaling:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_DISPLAYSETUP_UPSCALING, Option );

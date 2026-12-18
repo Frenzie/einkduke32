@@ -50,6 +50,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "vfs.h"
 
+#ifdef EDUKE32_EINK
+# include "eink.h"
+#endif
+
 // Uncomment to prevent anything except mirrors from drawing. It is sensible to
 // also uncomment ENGINE_CLEAR_SCREEN in build/src/engine_priv.h.
 //#define DEBUG_MIRRORS_ONLY
@@ -90,7 +94,14 @@ int32_t g_BenchmarkMode = BENCHMARKMODE_OFF;
 
 int32_t g_Debug = 0;
 
+#ifdef EDUKE32_EINK
+// A paper screen takes several game tics to show one frame. Drawing in the middle of a
+// tic whenever a frame is due would then cost more time than the tic is worth, and the
+// game would never catch up with the clock.
+int32_t g_vm_preempt = 0;
+#else
 int32_t g_vm_preempt = 1;
+#endif
 
 #ifndef EDUKE32_STANDALONE
 static const char *defaultrtsfilename[GAMECOUNT] = { "DUKE.RTS", "NAM.RTS", "NAPALM.RTS", "WW2GI.RTS" };
@@ -6577,6 +6588,42 @@ static const char* dukeVerbosityCallback(loguru::Verbosity verbosity)
     }
 }
 
+#ifdef EDUKE32_EINK
+// The touch controls for e-ink readers: what is on the screen while playing, and when
+// that applies. Everywhere else a tap is a mouse click.
+static int G_EinkTouchMode(void)
+{
+    auto const pPlayer = g_player[myconnectindex].ps;
+
+    if (pPlayer == nullptr || (osd && (osd->flags & OSD_CAPTURE)))
+        return EINK_TOUCH_POINTER;
+
+    return (pPlayer->gm & (MODE_GAME | MODE_MENU | MODE_DEMO | MODE_EOL | MODE_TYPE)) == MODE_GAME ? EINK_TOUCH_GAME
+                                                                                                 : EINK_TOUCH_POINTER;
+}
+
+static void G_SetupEinkTouch(void)
+{
+    static einkbutton_t const buttons[] = {
+        // from the bottom right corner: two columns, upwards
+        { "FIRE", gamefunc_Fire, EINK_PLACE_BOTTOM_RIGHT },
+        { "JUMP", gamefunc_Jump, EINK_PLACE_BOTTOM_RIGHT },
+        { "USE", gamefunc_Open, EINK_PLACE_BOTTOM_RIGHT },
+        { "DUCK", gamefunc_Crouch, EINK_PLACE_BOTTOM_RIGHT },
+        // from the top right corner leftwards
+        { "GUN+", gamefunc_Next_Weapon, EINK_PLACE_TOP_RIGHT },
+        { "GUN-", gamefunc_Previous_Weapon, EINK_PLACE_TOP_RIGHT },
+        { "ITEM", gamefunc_Inventory, EINK_PLACE_TOP_RIGHT },
+        { "MAP", gamefunc_Map, EINK_PLACE_TOP_RIGHT },
+        // the page-turn buttons of the readers that have them
+        { "", gamefunc_Previous_Weapon, EINK_PLACE_KEY_PAGE_BACK },
+        { "", gamefunc_Next_Weapon, EINK_PLACE_KEY_PAGE_FORWARD },
+    };
+
+    einkTouchSetup(G_EinkTouchMode, buttons, ARRAY_SIZE(buttons));
+}
+#endif
+
 int app_main(int argc, char const* const* argv)
 {
 #ifdef _WIN32
@@ -6896,6 +6943,10 @@ int app_main(int argc, char const* const* argv)
 
         CONTROL_JoystickEnabled = (ud.setup.usejoystick && CONTROL_JoyPresent);
         CONTROL_MouseEnabled    = (ud.setup.usemouse && CONTROL_MousePresent);
+
+#ifdef EDUKE32_EINK
+        G_SetupEinkTouch();
+#endif
     }
 
 #ifdef HAVE_CLIPSHAPE_FEATURE
@@ -6920,6 +6971,11 @@ int app_main(int argc, char const* const* argv)
 
     if (g_networkMode != NET_DEDICATED_SERVER && validmodecnt > 0)
     {
+#ifdef EDUKE32_EINK
+        // Nothing chosen yet: take the coarseness that suits the reader.
+        if (ud.detail < 1)
+            ud.detail = einkGetDefaultScale();
+#endif
         if (videoSetGameMode(ud.setup.fullscreen, ud.setup.xdim, ud.setup.ydim, ud.setup.bpp, ud.detail) < 0)
         {
             LOG_F(ERROR, "Failure setting video mode %dx%dx%d %s! Trying next mode...", ud.setup.xdim, ud.setup.ydim,
@@ -7097,6 +7153,12 @@ MAIN_LOOP_RESTART:
             KB_KeyDown[sc_Escape] = 1;
             quitevent = 0;
         }
+
+#ifdef EDUKE32_EINK
+        // Nothing else on a reader would end the game: its power button and sleep cover do.
+        if (einkTouchQuitRequested())
+            G_GameExit(" ");
+#endif
 
         //if (g_restartFrameRoutine)
         //{

@@ -1,0 +1,101 @@
+EDuke32 on e-ink readers (experimental)
+=======================================
+
+This build runs on Kobo e-readers, and the Tolino models that are Kobos inside, in place
+of the reader's own software. So far it has only run in an emulator (a Tolino Shine 5,
+which is a Kobo Clara BW inside), not on a real device.
+
+Installing
+----------
+
+1. Install NickelMenu (https://github.com/pgaskin/NickelMenu). It needs firmware 4.6 or
+   later and does not support firmware 5; on firmware 5 start eduke32.sh some other way,
+   such as over SSH.
+2. Connect the reader over USB and extract eduke32-kobo-r<revision>.zip at the top of its
+   storage. This adds .adds/eduke32/ and the menu entry .adds/nm/eduke32. The .adds
+   folder is hidden on most systems.
+3. Copy the game's data file (DUKE3D.GRP, from the shareware or the full version) into
+   .adds/eduke32/. Settings, saved games and eduke32.log end up in the same folder.
+4. Eject the reader and choose EDuke32 in the NickelMenu menu.
+
+Leave the game from its menu (Quit), or press the power button. The reader then restarts
+into its normal software. The shareware version shows a few closing screens first; tap OK
+to go through them.
+
+Playing
+-------
+
+Hold the reader on its side. While playing:
+
+  bottom left    the movement pad: up and down walk, left and right turn. Further
+                 from the middle is faster.
+  bottom right   FIRE, JUMP, USE (open doors, press switches) and DUCK
+  top right      GUN+ and GUN- (next and previous weapon), ITEM (use the selected
+                 inventory item) and MAP
+  top left       MENU
+  elsewhere      drag sideways to turn
+
+In menus, and on title and score screens, tap what you want. BACK (top left) goes back a
+menu or skips a screen, and OK (top right) confirms. Readers with page-turn buttons use
+them for the previous and next weapon, and to move through menus.
+
+The picture is black and white only, because that is the one kind of update an e-ink
+panel can show several times a second. Menus are drawn with more contrast than play, so
+that their lettering stays readable. Sound is off by default (Options, Sound).
+
+Settings
+--------
+
+A file named "settings" in .adds/eduke32/ can hold one of these per line:
+
+  EDUKE32_EINK_ROTATION=0..3   which way up the picture is, as a framebuffer rotation.
+                               The default is a quarter turn on from upright; if the
+                               picture is upside down for you, add or subtract 2.
+  EDUKE32_EINK_INTERVAL=120    the least time between two screen updates, in
+                               milliseconds. Lower is smoother until the panel cannot
+                               keep up and the picture starts to lag behind.
+  EDUKE32_EINK_WAVEFORM=du     how the panel is driven: du (default), a2 (faster on some
+                               panels, with more ghosting) or auto.
+  EDUKE32_EINK_GAMMA=160       how much the dark end of the picture is lifted, in
+                               hundredths; 100 leaves the game's own brightness alone.
+
+An empty file named "debug" in the same folder makes eduke32.log list the input devices,
+every touch and button event, and every screen update.
+
+How coarse the picture is drawn is under Options, Display setup, Upscaling: 2x to 5x, the
+number of screen pixels a game pixel is wide and tall. The default leaves a picture no
+more than 512 pixels wide (3x on a 1448x1072 screen). Higher is faster.
+
+Supported readers
+-----------------
+
+Readers whose screen driver is mxc_epdc_fb with the "V2" update call (Kobo Mk.7 and later
+i.MX boards: Clara HD, Forma, Libra, Nia, Libra 2, Clara 2E) or hwtcon (MediaTek: Clara
+BW/Colour, Libra Colour, Elipsa 2E). Older Kobos and the Elipsa and Sage are not. The
+touch layout has a table entry for the Libra 2 and a default for the rest.
+
+Building
+--------
+
+  platform/einkbuild.sh
+
+fetches the "kobo" cross-compiler from koxtoolchain's releases and the SDL2 source,
+builds both the library and the game, and writes eduke32-kobo-r<revision>.zip. Everything
+it downloads or builds is kept in .eink/. To build by hand with the compiler on PATH:
+
+  make PLATFORM=EINK eduke32.eink
+
+platform/EInk/dev.sh runs the result in eink-emulator (https://github.com/katadelos/eink-emulator),
+a QEMU fork that boots stock reader firmware:
+
+  platform/EInk/dev.sh setup     # emulator (builds QEMU) and firmware download; ~3 GB
+  platform/EInk/dev.sh boot      # headless; returns when SSH answers (a minute or two)
+  platform/EInk/dev.sh run       # build, copy over, start
+  platform/EInk/dev.sh shot /tmp/screen.png
+  platform/EInk/dev.sh tap 156 385
+  platform/EInk/dev.sh shell tail /mnt/onboard/.adds/eduke32/eduke32.log
+  platform/EInk/dev.sh off
+
+EINK_EMULATOR names an existing checkout of the emulator to use instead of .eink/eink-emulator,
+EINK_MACHINE the instance in it, EINK_SSH_PORT the port to reach it on (default 2222), and
+EDUKE32_GRP a data file to copy to the emulated reader.

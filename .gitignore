@@ -1,7 +1,10 @@
 
 obj/
+.eink/
 
 /eduke32
+/eduke32.eink
+/eduke32-kobo-*.zip
 /mapster32
 /voidsw
 /wangulator
