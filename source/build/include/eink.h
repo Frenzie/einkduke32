@@ -31,8 +31,10 @@ int32_t einkGetDefaultScale(void);
 void einkSetPalette(uint8_t const *palette);
 
 // Shows an 8-bit frame of width*height pixels. The panel takes a few pictures a second
-// at best, so this waits until it is ready for the next one: the game runs at the
-// panel's pace instead of drawing frames nobody sees.
+// at best, and only the parts of the screen it is done with can be sent anew: the rest
+// of the frame waits, and is dropped when a later frame gets there first. This paces
+// the game to some twenty frames a second, so that it draws few frames nobody sees and
+// still reads the controls often.
 void einkPresent(uint8_t const *frame, int32_t width, int32_t height);
 
 // Whether the frames that follow are for reading, such as menus, rather than play. They

@@ -2,8 +2,8 @@ EDuke32 on e-ink readers (experimental)
 =======================================
 
 This build runs on Kobo e-readers, the Tolino models that are Kobos inside, and Kindles.
-So far it has only run in an emulator (a Tolino Shine 5, which is a Kobo Clara BW
-inside), not on a real device. The Kindle version has never been run at all.
+It has been played on a Kobo Libra 2, and is otherwise tried in an emulator (a Tolino
+Shine 5, which is a Kobo Clara BW inside). The Kindle version has never been run at all.
 
 Installing on a Kobo
 --------------------
@@ -74,9 +74,21 @@ In menus, and on title and score screens, tap what you want. BACK (top left) goe
 menu or skips a screen, and OK (top right) confirms. Readers with page-turn buttons use
 them for the previous and next weapon, and to move through menus.
 
-The picture is black and white only, because that is the one kind of update an e-ink
-panel can show several times a second. Menus are drawn with more contrast than play, so
-that their lettering stays readable. Sound is off by default (Options, Sound).
+The picture is black and white only, moving or still, with grays made of dots. It is
+sent with the panel's fast two-level update (the "DU" waveform), the one kind an e-ink
+panel can show several times a second. Even that takes the panel about a quarter of a
+second, and a pixel that is on its way cannot be sent elsewhere. So the game keeps track
+of the screen in squares. A square is sent when it
+has changed and the panel is done with what it was sent before, with whatever the game
+shows by then. When the whole view moves, that comes to some four pictures a second, each
+as fresh as can be; when only an enemy or a number changes, only its squares are sent,
+and nothing else gets in their way. How long the panel takes is measured as it goes; a
+reader that reports it writes "the screen takes about ... ms" in eduke32.log.
+
+Every picture is stretched to use all of black to white, with the dark end lifted, and
+its edges are sharpened a little before it is turned to dots. Menus are drawn with more
+contrast than play and a regular dot pattern, so that their lettering stays readable.
+Sound is off by default (Options, Sound).
 
 How much of the world's textures is drawn is under Options, Display setup, Textures:
 
@@ -110,19 +122,35 @@ A file named "settings" in the game's folder can hold one of these per line:
                                rotation, on a Kindle as quarter turns. The default is a
                                quarter turn on from upright; if the picture is upside
                                down for you, add or subtract 2.
-  EDUKE32_EINK_INTERVAL=80     the least time between two screen updates, in
-                               milliseconds: 80 is 12 updates a second at most, 40 is
-                               25. If the panel cannot keep up and the picture lags
-                               behind what you do, raise it.
+  EDUKE32_EINK_UPDATETIME=260  how long the panel takes over a black-and-white update,
+                               in milliseconds: a square of the screen is left alone
+                               for that long after it was sent. Leave it out to have it
+                               measured (starting from 260; a Kindle is not measured).
+                               Lower is more pictures a second, until the panel cannot
+                               keep up and the picture lags behind what you do.
+  EDUKE32_EINK_INTERVAL=50     the least time between two frames of the game, in
+                               milliseconds. The game runs faster than the panel so
+                               that what the panel gets is fresh and the controls are
+                               read often; higher saves battery.
   EDUKE32_EINK_WAVEFORM=du     how the panel is driven: du (the default on a Kobo), a2
                                (faster on some panels, with more ghosting; Kobo only) or
                                auto (the default on a Kindle, which then picks its own
                                fast waveform for a black-and-white picture).
-  EDUKE32_EINK_GAMMA=160       how much the dark end of the picture is lifted, in
-                               hundredths; 100 leaves the game's own brightness alone.
+  EDUKE32_EINK_GAMMA=160       the least the dark end of the picture is lifted, in
+                               hundredths; a dark picture is lifted more.
+  EDUKE32_EINK_LEVELS=1        1 stretches every picture to use all of black to white;
+                               0 leaves the game's own brightness alone but for the lift
+                               above.
+  EDUKE32_EINK_SHARPEN=60      how much edges are sharpened, in hundredths; 0 for none.
 
 An empty file named "debug" in the same folder makes eduke32.log list the input devices,
 every touch and button event, and every screen update.
+
+One thing was tried and is switched off: sending a picture that stands still once more
+in the panel's real grays (four or sixteen of them), which it can show but only slowly.
+On a Kobo Libra 2 that looked much worse than the black and white it replaced.
+EDUKE32_EINK_GRAYS=4 (i.MX Kobos) or 16 in the settings file turns it on, for whoever
+wants to see it on another reader.
 
 How coarse the picture is drawn is under Options, Display setup, Upscaling: 2x to 5x, the
 number of screen pixels a game pixel is wide and tall. The default leaves a picture no
