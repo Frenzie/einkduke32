@@ -54,7 +54,8 @@ fetch()
 work="$sourcedir/.eink"
 cpus=$(get_num_logical_cpus)
 
-# koxtoolchain's "kobo" toolchain: glibc 2.15, which every Kobo firmware can run.
+# koxtoolchain's "kobo" toolchain. Its C library goes into the program, which then asks
+# no more of a reader than a Linux 2.6.33 kernel or later and an ARMv7 processor.
 tc=arm-kobo-linux-gnueabihf
 tc_url=https://github.com/koreader/koxtoolchain/releases/download/2026.08/kobo.tar.zst
 tc_sha256=326dd2a2a5ca371073c4ebc783d578f93f4122d83c46b84ec85b9e3ed5ff2305
@@ -63,6 +64,8 @@ tc_root="${KOBO_TOOLCHAIN_ROOT:-$work}"
 sdl_version=2.32.10
 sdl_url=https://github.com/libsdl-org/SDL/releases/download/release-$sdl_version/SDL2-$sdl_version.tar.gz
 sdl_sha256=5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
+# Goes up when the way SDL is configured below changes, so that it is built again.
+sdl_build="$sdl_version-6"
 prefix="$work/prefix"
 
 if [ "$skip_build" = 0 ]; then
@@ -80,8 +83,9 @@ if [ "$skip_build" = 0 ]; then
     # SDL2 gives the game its timers, threads and event queue. The screen and the touch
     # panel are driven by the game itself (source/build/src/eink*.cpp), so SDL is built
     # with its "dummy" video and audio drivers only. Joysticks are left out because SDL
-    # would take a reader's motion sensor for one.
-    if [ ! -f "$prefix/lib/libSDL2.a" ] || [ "$(cat "$prefix/.sdl-version" 2>/dev/null)" != "$sdl_version" ]; then
+    # would take a reader's motion sensor for one, and loading shared objects because a
+    # statically linked program cannot.
+    if [ ! -f "$prefix/lib/libSDL2.a" ] || [ "$(cat "$prefix/.sdl-version" 2>/dev/null)" != "$sdl_build" ]; then
         echo "==> Building SDL $sdl_version for $tc"
         rm -rf "$work/SDL2-$sdl_version" "$work/SDL2-build" "$prefix"
         fetch "$sdl_url" "$sdl_sha256" "$work/SDL2-$sdl_version.tar.gz"
@@ -91,7 +95,7 @@ if [ "$skip_build" = 0 ]; then
         (
             cd "$work/SDL2-build"
             "$work/SDL2-$sdl_version/configure" --host="$tc" --prefix="$prefix" \
-                --disable-shared --enable-static \
+                --disable-shared --enable-static --disable-loadso \
                 --disable-joystick --disable-haptic --disable-hidapi --disable-sensor --disable-power \
                 --disable-video-x11 --disable-video-wayland --disable-video-kmsdrm --disable-video-rpi \
                 --disable-video-vivante --disable-video-directfb --disable-video-opengl \
@@ -101,11 +105,17 @@ if [ "$skip_build" = 0 ]; then
                 --disable-diskaudio --disable-libsamplerate \
                 --disable-dbus --disable-ime --disable-ibus --disable-fcitx --disable-libudev \
                 --disable-misc --disable-locale \
+                CPPFLAGS=-DDYNAPI_NEEDS_DLOPEN \
                 >configure.log 2>&1 || { tail -n 30 configure.log >&2; exit 1; }
+            # SDL would still look functions up at run time, to name its threads with and to
+            # let another SDL take its place, which crashes a statically linked program.
+            # Without dlopen() it does neither; the setting above is what makes all of its
+            # files see that.
+            sed -i 's|^#define HAVE_DLOPEN 1$|/* #undef HAVE_DLOPEN */|' include/SDL_config.h
             make -j"$cpus" >make.log 2>&1 || { tail -n 30 make.log >&2; exit 1; }
             make install >install.log 2>&1 || { tail -n 30 install.log >&2; exit 1; }
         )
-        echo "$sdl_version" >"$prefix/.sdl-version"
+        echo "$sdl_build" >"$prefix/.sdl-version"
         rm -rf "$work/SDL2-$sdl_version" "$work/SDL2-build"
     fi
 

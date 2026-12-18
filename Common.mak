@@ -182,7 +182,8 @@ ifeq ($(PLATFORM),WII)
 else ifeq ($(PLATFORM),$(filter $(PLATFORM),DINGOO GCW))
     CROSS := mipsel-linux-
 else ifeq ($(PLATFORM),EINK)
-    # E-ink readers, built with a koxtoolchain cross-compiler. See platform/einkbuild.sh.
+    # E-ink readers (Kobo and Kindle), built with a koxtoolchain cross-compiler. See
+    # platform/einkbuild.sh.
     EINK_CROSS ?= arm-kobo-linux-gnueabihf-
     EINK_PREFIX ?= $(CURDIR)/.eink/prefix
     CROSS := $(EINK_CROSS)
@@ -561,8 +562,12 @@ else ifeq ($(PLATFORM),$(filter $(PLATFORM),DINGOO GCW))
     COMPILERFLAGS += -D__OPENDINGUX__
 else ifeq ($(PLATFORM),EINK)
     COMPILERFLAGS += -DEDUKE32_EINK
-    # The readers' own C++ runtime is too old to rely on.
-    LINKERFLAGS += -static-libstdc++ -static-libgcc
+    # One program for every reader: Kobos and Kindles differ in the C library they
+    # carry, and Kindles among themselves in how it passes floating-point numbers, so
+    # the program brings its own.
+    # The C++ library only refers to the thread functions weakly, which would leave them
+    # out of a static program that then calls them; hence all of that library, up front.
+    LINKERFLAGS += -static -Wl,--whole-archive -lpthread -Wl,--no-whole-archive
 else ifeq ($(SUBPLATFORM),LINUX)
     # Locate .so files
     LINKERFLAGS += -Wl,-rpath,'$$ORIGIN' -Wl,-z,origin
@@ -970,7 +975,7 @@ ifeq ($(RENDERTYPE),SDL)
                 override SDL_STATIC := 0
             endif
             ifneq ($(SDL_STATIC),0)
-                override SDLCONFIG_LIBS := -Wl,-Bstatic -l$(SDLNAME) -Wl,-Bdynamic $(strip $(subst -l$(SDLNAME),,$(shell CC=$(CC) $(SDLCONFIG) --static-libs)))
+                override SDLCONFIG_LIBS := -Wl,-Bstatic -l$(SDLNAME) $(if $(filter EINK,$(PLATFORM)),,-Wl$(comma)-Bdynamic) $(strip $(subst -l$(SDLNAME),,$(shell CC=$(CC) $(SDLCONFIG) --static-libs)))
                 # for some reason SteamRT has a GCC with --enable-default-pie but its SDL2 has it disabled. WTF?
                 LINKERFLAGS += -no-pie
             endif
@@ -1016,8 +1021,6 @@ ifeq ($(PLATFORM),WINDOWS)
     # -lshfolder
 else ifeq ($(PLATFORM),WII)
     LIBS += -laesnd_tueidj -lfat -lwiiuse -lbte -lwiikeyboard -logc
-else ifeq ($(PLATFORM),EINK)
-    LIBS += -lrt -Wl,-Bstatic -latomic -Wl,-Bdynamic
 else ifeq ($(SUBPLATFORM),LINUX)
     LIBS += -lrt -latomic
 endif
