@@ -1,0 +1,46 @@
+name: E-reader packages
+
+# Builds the Kobo and Kindle packages of the e-ink port whenever its branch changes, and
+# publishes them as a release when a tag starting with "eink-" is pushed.
+
+on:
+  push:
+    branches: [eink-port]
+    tags: ["eink-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ereader:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the version is "r" and the number of commits
+          fetch-depth: 0
+      # Fetches the cross-compiler and the SDL source, builds both the library and the
+      # game, and packages the one program for either kind of reader.
+      - run: platform/EInk/kobo/package.sh && platform/EInk/kindle/package.sh --skip-build
+        env:
+          DIST: ${{ github.workspace }}/dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ereader
+          path: dist/eduke32-*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [ereader]
+    if: ${{ github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes eduke32-* ||
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber eduke32-*
+        env:
+          GH_TOKEN: ${{ github.token }}
