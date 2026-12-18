@@ -62,6 +62,9 @@ typedef struct
 
 einktouchlayout_t einkGetTouchLayout(void);
 
+// Whether the reader is a Kindle, whose own software keeps running beside the game.
+bool einkIsKindle(void);
+
 // Set when EDUKE32_EINK_LOG is in the environment: the input devices, their events and
 // the screen updates are logged.
 extern bool g_einkLog;

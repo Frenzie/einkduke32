@@ -3,8 +3,10 @@
 //
 // Kobo kernels have two such drivers in current readers: mxc_epdc_fb on i.MX boards
 // (Mk.7 and later: Clara HD, Libra, Libra 2, Clara 2E, ...) and hwtcon on MediaTek boards
-// (Clara BW/Colour, Libra Colour, Elipsa 2E). Drawing happens in whatever depth and
-// rotation the reader's own software left behind, so there is no mode to restore.
+// (Clara BW/Colour, Libra Colour, Elipsa 2E). Kindles name theirs the same and take
+// update calls of their own, which differ between generations. Drawing happens in
+// whatever depth and rotation the reader's own software left behind, so there is no mode
+// to restore.
 //
 // The game's frame is scaled up by a whole number, turned to pure black and white with an
 // ordered dither, and sent with the fast two-level waveform, which is the only one quick
@@ -29,6 +31,8 @@ bool g_einkLog;
 enum
 {
     MXCFB_SEND_UPDATE_V2 = 0x4048462e,
+    // the update call without the size of its struct, which goes in bits 16 and up
+    SEND_UPDATE = 0x4000462e,
     HWTCON_SEND_UPDATE = 0x4024462e,
     HWTCON_WAIT_FOR_UPDATE_SUBMISSION = 0x40044637,
 
@@ -37,11 +41,13 @@ enum
 
     WAVEFORM_DU = 1,
     WAVEFORM_GC16 = 2,
+    WAVEFORM_GC16_FAST = 3,
     MXCFB_WAVEFORM_A2 = 4,
     HWTCON_WAVEFORM_A2 = 6,
     WAVEFORM_AUTO = 257,
 
     TEMP_USE_AMBIENT = 0x1000,
+    TEMP_USE_AUTO = 0x1001,
 };
 
 struct einkrect_t
@@ -83,7 +89,13 @@ enum einkdriver_t
     DRIVER_NONE,
     DRIVER_MXCFB,
     DRIVER_HWTCON,
+    DRIVER_KINDLE,
 };
+
+// The sizes of the update structs Kindle kernels have taken over the years. A kernel
+// refuses the ones that are not its own, so they are tried in turn and the one that
+// works is kept.
+static uint8_t const kindle_sizes[] = { 0x48, 0x50, 0x58, 0x60 };
 
 // What differs between readers and cannot be asked from the kernel: how the touch panel
 // lies relative to the framebuffer's rotation. The reader's own software turns the screen
@@ -158,9 +170,24 @@ static int model_turns(einkmodel_t const &model, int const from, int const to)
     return 0;
 }
 
+// How the touch panel lies relative to a canvas drawn at so many quarter turns, when it
+// lies as the framebuffer does. That is taken to be so on a Kindle.
+static einktouchlayout_t turns_layout(int const turns)
+{
+    einktouchlayout_t layout;
+    layout.swapAxes = turns & 1;
+    layout.mirrorX  = turns == 2 || turns == 3;
+    layout.mirrorY  = turns == 1 || turns == 2;
+    return layout;
+}
+
 // Looks the reader up by the model number that ends the serial line in .kobo/version.
 static einkmodel_t find_model(void)
 {
+    // Only a Kindle has this file, which holds its serial number.
+    if (!access("/proc/usid", F_OK))
+        return { "Kindle", 0, 0 };
+
     char version[256] = {};
 
     int const fd = open("/mnt/onboard/.kobo/version", O_RDONLY);
@@ -190,6 +217,8 @@ static struct
     einkmodel_t model;
     int fd;
     int powerfd;
+    int kindleSize;  // index into kindle_sizes
+    bool tried;      // the size is settled
 
     uint8_t *pixels;
     size_t mapped;
@@ -295,8 +324,12 @@ bool einkInit(void)
     char id[sizeof(fix.id) + 1] = {};
     memcpy(id, fix.id, sizeof(fix.id));
 
+    einkmodel_t const model = find_model();
+
     einkdriver_t driver = DRIVER_NONE;
-    if (!strcmp(id, "hwtcon"))
+    if (!strcmp(model.name, "Kindle"))
+        driver = DRIVER_KINDLE;
+    else if (!strcmp(id, "hwtcon"))
         driver = DRIVER_HWTCON;
     else if (!strcmp(id, "mxc_epdc_fb"))
         driver = DRIVER_MXCFB;
@@ -324,7 +357,7 @@ bool einkInit(void)
     }
 
     panel.driver   = driver;
-    panel.model    = find_model();
+    panel.model    = model;
     panel.fd       = fd;
     panel.pixels   = (uint8_t *)pixels;
     panel.mapped   = mapped;
@@ -336,22 +369,40 @@ bool einkInit(void)
 
     // The switch that powers the panel's controller up ahead of an update, on the boards
     // that have one.
-    panel.powerfd = open(driver == DRIVER_HWTCON ? "/proc/hwtcon/cmd" : "/sys/class/graphics/fb0/power_state", O_WRONLY);
-
-    // The game is played with the reader on its side: a quarter turn on from upright,
-    // unless EDUKE32_EINK_ROTATION names the framebuffer rotation to read upright at.
-    int rotation = env_int("EDUKE32_EINK_ROTATION", (panel.model.portrait + 1) & 3, 0, 3);
-    int turns    = model_turns(panel.model, panel.rotation, rotation);
+    panel.powerfd = driver == DRIVER_KINDLE ? -1
+                    : open(driver == DRIVER_HWTCON ? "/proc/hwtcon/cmd" : "/sys/class/graphics/fb0/power_state", O_WRONLY);
 
     auto const canvasFor = [](int t) -> vec2_t
     {
         return (t & 1) ? vec2_t { panel.height, panel.width } : vec2_t { panel.width, panel.height };
     };
 
-    if (canvasFor(turns).x < canvasFor(turns).y)
+    int rotation, turns;
+
+    if (driver == DRIVER_KINDLE)
     {
-        rotation = (rotation + 1) & 3;
+        // A Kindle's framebuffer is upright as the reader is held for reading, and the
+        // game is played with the reader on its side. EDUKE32_EINK_ROTATION is the
+        // quarter turns to draw at.
+        rotation = panel.rotation;
+        turns    = env_int("EDUKE32_EINK_ROTATION", panel.width < panel.height, 0, 3);
+
+        if (canvasFor(turns).x < canvasFor(turns).y)
+            turns = (turns + 1) & 3;
+    }
+    else
+    {
+        // The game is played with the reader on its side: a quarter turn on from
+        // upright, unless EDUKE32_EINK_ROTATION names the framebuffer rotation to read
+        // upright at.
+        rotation = env_int("EDUKE32_EINK_ROTATION", (panel.model.portrait + 1) & 3, 0, 3);
         turns    = model_turns(panel.model, panel.rotation, rotation);
+
+        if (canvasFor(turns).x < canvasFor(turns).y)
+        {
+            rotation = (rotation + 1) & 3;
+            turns    = model_turns(panel.model, panel.rotation, rotation);
+        }
     }
 
     panel.canvasRotation = rotation;
@@ -359,9 +410,14 @@ bool einkInit(void)
     panel.canvas         = canvasFor(turns);
 
     char const *waveform = getenv("EDUKE32_EINK_WAVEFORM");
-    panel.waveform = WAVEFORM_DU;
-    if (waveform && !Bstrcasecmp(waveform, "a2"))
+    // A Kindle is told which waveforms it may pick from, and picks the fast two-level
+    // one for a picture that is black and white only. What number its other fast
+    // waveform goes by differs between models, so that one is not on offer there.
+    panel.waveform = driver == DRIVER_KINDLE ? WAVEFORM_AUTO : WAVEFORM_DU;
+    if (waveform && !Bstrcasecmp(waveform, "a2") && driver != DRIVER_KINDLE)
         panel.waveform = driver == DRIVER_HWTCON ? HWTCON_WAVEFORM_A2 : MXCFB_WAVEFORM_A2;
+    else if (waveform && !Bstrcasecmp(waveform, "du"))
+        panel.waveform = WAVEFORM_DU;
     else if (waveform && !Bstrcasecmp(waveform, "auto"))
         panel.waveform = WAVEFORM_AUTO;
 
@@ -501,7 +557,12 @@ bool einkCanvasToWindow(vec2_t const canvas, vec2_t const window, vec2_t *const 
     return x >= 0 && y >= 0 && x < shownX && y < shownY;
 }
 
-einktouchlayout_t einkGetTouchLayout(void) { return model_layout(panel.model, panel.canvasRotation); }
+einktouchlayout_t einkGetTouchLayout(void)
+{
+    return panel.driver == DRIVER_KINDLE ? turns_layout(panel.turns) : model_layout(panel.model, panel.canvasRotation);
+}
+
+bool einkIsKindle(void) { return panel.driver == DRIVER_KINDLE; }
 
 // Scales the frame onto the canvas in black and white.
 static void draw_picture(uint8_t const *frame, int const width, int const height)
@@ -655,8 +716,55 @@ static void copy_to_framebuffer(canvasrect_t const &rect)
     }
 }
 
+// A Kindle's update call. Every generation's struct is 32-bit words and starts alike;
+// what is not set here stays zero: flags, dithering, the alternative buffer.
+static int kindle_update(einkrect_t const &region, uint32_t const waveform, uint32_t const mode)
+{
+    for (;;)
+    {
+        uint32_t const size = kindle_sizes[panel.kindleSize];
+        uint32_t       data[24] = { region.top, region.left, region.width, region.height, waveform, mode, panel.marker };
+
+        switch (size)
+        {
+            case 0x48:
+                // Kindle Touch to Oasis 1: the waveforms to pick from for black-and-white
+                // and for gray content, then the temperature.
+                data[7] = WAVEFORM_DU;
+                data[8] = WAVEFORM_GC16_FAST;
+                data[9] = TEMP_USE_AUTO;
+                break;
+            case 0x60:
+                // MediaTek Kindles, the Paperwhite 5 and later: as Kobo's, and after the
+                // buffer two words of swipe data and then the two waveforms.
+                data[7]  = TEMP_USE_AMBIENT;
+                data[20] = WAVEFORM_DU;
+                data[21] = WAVEFORM_GC16;
+                break;
+            default:
+                // Paperwhite 4 and Basic 3 (0x50), Oasis 2 and 3 (0x58): as Kobo's, and
+                // the two waveforms after the buffer.
+                data[7]  = TEMP_USE_AMBIENT;
+                data[18] = WAVEFORM_DU;
+                data[19] = WAVEFORM_GC16;
+                break;
+        }
+
+        int const result = ioctl(panel.fd, SEND_UPDATE | (size << 16), data);
+
+        if (result >= 0 || panel.tried || panel.kindleSize + 1 >= (int)ARRAY_SIZE(kindle_sizes))
+        {
+            // Once one has worked, or none has, there is no more trying.
+            panel.tried = true;
+            return result;
+        }
+
+        ++panel.kindleSize;
+    }
+}
+
 // Makes the panel show the given part of the framebuffer. The details follow what
-// KOReader and FBInk found Kobo's own software to do.
+// KOReader and FBInk found the readers' own software to do.
 static void refresh(canvasrect_t const &rect, bool const full)
 {
     // the rectangle in the framebuffer's own coordinates
@@ -689,7 +797,9 @@ static void refresh(canvasrect_t const &rect, bool const full)
     uint32_t const mode     = full ? UPDATE_MODE_FULL : UPDATE_MODE_PARTIAL;
     int            result;
 
-    if (panel.driver == DRIVER_MXCFB)
+    if (panel.driver == DRIVER_KINDLE)
+        result = kindle_update(region, waveform, mode);
+    else if (panel.driver == DRIVER_MXCFB)
     {
         if (panel.powerfd >= 0)
             (void)!pwrite(panel.powerfd, "1,0", 3, 0);

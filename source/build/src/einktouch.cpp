@@ -208,6 +208,11 @@ void einkTouchInit(void)
         for (auto &contact : device.contacts)
             contact.owner = OWNER_NONE;
 
+        // A Kindle's own software keeps running, and must not see what is meant for
+        // the game.
+        if (einkIsKindle())
+            ioctl(fd, EVIOCGRAB, 1);
+
         char name[64] = "?";
         ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
 
