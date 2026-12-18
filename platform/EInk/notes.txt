@@ -36,6 +36,24 @@ Installing on a Kindle
 The Kindle's own software stays in memory, paused, and gets the screen back when the game
 is left from its menu (Quit) or with the power button.
 
+The game's data
+---------------
+
+EDuke32 is only the engine; the levels, pictures and sounds are in DUKE3D.GRP, which comes
+with the game. The full version's file works, and so does the free shareware episode,
+version 1.3D:
+
+  https://archive.org/download/3dduke13/3dduke13.zip
+
+Extract DN3DSW13.SHR from that archive. It is a zip archive itself, whatever its name
+says: extract it in turn (rename it to DN3DSW13.zip if your program insists) and take
+DUKE3D.GRP out of it, a file of about 11 MB. With unzip:
+
+  unzip 3dduke13.zip DN3DSW13.SHR
+  unzip DN3DSW13.SHR DUKE3D.GRP
+
+Copy DUKE3D.GRP next to the game on the reader, as in the steps above.
+
 Playing
 -------
 
