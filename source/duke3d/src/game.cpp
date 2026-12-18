@@ -4336,6 +4336,11 @@ PALONLY:
          * Even Polymost's and Polymer's mirror seems to function correctly this way. */
 
 skip:
+        // A living enemy is drawn darker and with a line around it where the renderer
+        // does that (r_spriteoutline), to stand out on a display with few shades.
+        if (A_CheckEnemySprite(pSprite) && pSprite->extra > 0)
+            t->clipdist |= TSPR_FLAGS_OUTLINE;
+
         // Night vision goggles tsprite tinting.
         // XXX: Currently, for the splitscreen mod, sprites will be pal6-colored iff the first
         // player has nightvision on.  We should pass stuff like "from which player is this view

@@ -136,8 +136,10 @@ int32_t r_fpgrouscan = 1;
 #ifdef EDUKE32_EINK
 // faded textures with outlines; see "Outline drawing"
 int32_t r_wireframe = 1;
+int32_t r_spriteoutline = 1;
 #else
 int32_t r_wireframe = 0;
+int32_t r_spriteoutline = 0;
 #endif
 int32_t r_displayindex = 0;
 int32_t r_borderless = 2;
@@ -5853,6 +5855,178 @@ static FORCE_INLINE int32_t mulscale_triple30(int32_t a, int32_t b, int32_t c)
     return ((int64_t)a * b * c)>>30;
 }
 
+//
+// Sprite outlines (internal)
+//
+// With r_spriteoutline the classic renderer draws a black line around the upright sprites
+// the game marks with TSPR_FLAGS_OUTLINE, and darkens them, so that an enemy stands out
+// from what is behind it on a display with few shades to tell the two apart by.
+//
+// Which pixels a sprite covers is only known once it is drawn. So the part of the frame it
+// may draw in is set aside and filled with a colour that drawing does not produce. What
+// has another colour afterwards is the sprite, and the rest is put back.
+//
+
+// the palette's see-through colour
+#define OUTLINE_NONE 255
+
+// What was in the frame, and where the sprite turned out to be: column after column, each
+// outline_rows long.
+static uint8_t *outline_saved, *outline_mask;
+static int32_t outline_size;
+static int32_t outline_top, outline_rows;
+
+// The rows of each column that the sprite may draw in: from top up to but not including
+// bot.
+static int16_t outline_wtop[MAXXDIM], outline_wbot[MAXXDIM];
+
+// For every colour of the palette, the colour nearest to a darker one: its mid-tones go
+// down by about a third, and black and white stay.
+static uint8_t outline_dark[256];
+static int32_t outline_darkready;
+
+static void outline_initdark(void)
+{
+    for (int i = 0; i < 256; i++)
+    {
+        uint8_t const *const c = &palette[i*3];
+
+        int32_t const luma = (c[0]*77 + c[1]*150 + c[2]*29) >> 8;
+
+        if (luma == 0)
+        {
+            outline_dark[i] = i;
+            continue;
+        }
+
+        // luma to the power of one and a half, as a fraction of 255
+        int32_t const darker = (int32_t)(luma * sqrtf(luma / 255.f));
+
+        outline_dark[i] = paletteGetClosestColor(c[0] * darker / luma, c[1] * darker / luma, c[2] * darker / luma);
+    }
+
+    outline_darkready = 1;
+}
+
+// Before drawing columns lx to rx of a sprite between uwall and dwall. Returns 0 if none
+// of that can be seen.
+static int32_t outline_begin(int32_t const lx, int32_t const rx)
+{
+    int32_t top = ydimen, bot = 0;
+
+    for (int x = lx; x <= rx; x++)
+    {
+        // as maskwallscan clips them
+        outline_wtop[x] = max<int>(max<int>(uwall[x], startumost[x+windowxy1.x]-windowxy1.y), 0);
+        outline_wbot[x] = min<int>(min<int>(dwall[x], startdmost[x+windowxy1.x]-windowxy1.y), ydimen);
+
+        if (outline_wbot[x] > outline_wtop[x])
+        {
+            top = min<int>(top, outline_wtop[x]);
+            bot = max<int>(bot, outline_wbot[x]);
+        }
+    }
+
+    if (bot <= top)
+        return 0;
+
+    if (!outline_darkready)
+        outline_initdark();
+
+    int32_t const rows = bot - top;
+    int32_t const size = (rx - lx + 1) * rows;
+
+    if (size > outline_size)
+    {
+        outline_size  = size;
+        outline_saved = (uint8_t *)Xrealloc(outline_saved, size);
+        outline_mask  = (uint8_t *)Xrealloc(outline_mask, size);
+    }
+
+    outline_top  = top;
+    outline_rows = rows;
+
+    Bmemset(outline_mask, 0, size);
+
+    for (int x = lx; x <= rx; x++)
+    {
+        int32_t const t = outline_wtop[x], b = outline_wbot[x];
+
+        if (b <= t)
+            continue;
+
+        auto p = (uint8_t *)(ylookup[t] + x + frameoffset);
+        auto s = outline_saved + (x - lx) * rows + (t - top);
+
+        for (int y = t; y < b; ++y, p += bytesperline)
+        {
+            *s++ = *p;
+            *p   = OUTLINE_NONE;
+        }
+    }
+
+    return 1;
+}
+
+// After drawing them.
+static void outline_end(int32_t const lx, int32_t const rx)
+{
+    int32_t const top = outline_top, rows = outline_rows;
+
+    for (int x = lx; x <= rx; x++)
+    {
+        int32_t const t = outline_wtop[x], b = outline_wbot[x];
+
+        if (b <= t)
+            continue;
+
+        auto p = (uint8_t *)(ylookup[t] + x + frameoffset);
+        auto s = outline_saved + (x - lx) * rows + (t - top);
+        auto m = outline_mask + (x - lx) * rows + (t - top);
+
+        for (int y = t; y < b; ++y, ++s, ++m, p += bytesperline)
+        {
+            if (*p == OUTLINE_NONE)
+                *p = *s;
+            else
+            {
+                *p = outline_dark[*p];
+                *m = 1;
+            }
+        }
+    }
+
+    for (int x = lx; x <= rx; x++)
+    {
+        int32_t const t = outline_wtop[x], b = outline_wbot[x];
+
+        if (b <= t)
+            continue;
+
+        // whether the columns to either side may be drawn in at a row
+        auto const open = [&](int const nx, int const y)
+        {
+            return nx >= lx && nx <= rx && y >= outline_wtop[nx] && y < outline_wbot[nx];
+        };
+
+        auto p = (uint8_t *)(ylookup[t] + x + frameoffset);
+        auto m = outline_mask + (x - lx) * rows + (t - top);
+
+        for (int y = t; y < b; ++y, ++m, p += bytesperline)
+        {
+            if (*m)
+            {
+                // Where the sprite runs up to the edge of what may be drawn, the line is
+                // on the sprite itself.
+                if (y == t || y == b-1 || !open(x-1, y) || !open(x+1, y))
+                    *p = blackcol;
+            }
+            else if ((y > t && m[-1]) || (y < b-1 && m[1]) || (x > lx && m[-rows]) || (x < rx && m[rows]))
+                *p = blackcol;
+        }
+    }
+}
+
 static void classicDrawSprite(int32_t snum)
 {
     auto const tspr = tspriteptr[snum];
@@ -6476,7 +6650,14 @@ draw_as_face_sprite:
         drawing_sprite = 1;
 
         if ((cstat&2) == 0)
+        {
+            int32_t const outlined = r_spriteoutline && (tsprflags & TSPR_FLAGS_OUTLINE) && outline_begin(lx, rx);
+
             maskwallscan(lx,rx, (cstat&8)==0);
+
+            if (outlined)
+                outline_end(lx, rx);
+        }
         else
             transmaskwallscan(lx,rx, (cstat&8)==0);
 

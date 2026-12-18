@@ -590,6 +590,7 @@ enum
     TSPR_FLAGS_INVISIBLE_WITH_SHADOW = 1u<<3u,
     TSPR_FLAGS_SLAB = 1u<<4u,
     TSPR_FLAGS_NO_GLOW = 1u<<5u,
+    TSPR_FLAGS_OUTLINE = 1u<<6u,  // classic renderer: darker and with a black line around it, with r_spriteoutline
 };
 
 EXTERN int32_t guniqhudid;

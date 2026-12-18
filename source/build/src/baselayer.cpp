@@ -805,6 +805,7 @@ int32_t baselayer_init(void)
         { "r_screenaspect","if using r_usenewaspect and in fullscreen, screen aspect ratio in the form XXYY, e.g. 1609 for 16:9",
           (void *) &r_screenxy, SCREENASPECT_CVAR_TYPE, 0, 9999 },
         { "r_fpgrouscan","use floating-point numbers for slope rendering",(void *) &r_fpgrouscan, CVAR_BOOL, 0, 1 },
+        { "r_spriteoutline","classic renderer: darken the sprites the game marks for it, such as enemies, and draw a black line around them",(void *) &r_spriteoutline, CVAR_BOOL, 0, 1 },
         { "r_wireframe","classic renderer: outline walls, floors and ceilings in black and 1: fade their textures 2: leave them white",(void *) &r_wireframe, CVAR_INT, 0, 2 },
         { "r_hightile","enable/disable hightile texture rendering",(void *) &usehightile, CVAR_BOOL, 0, 1 },
         { "r_maxspritesonscreen","maximum number of sprites to draw per frame",(void *) &maxspritesonscreen, CVAR_INT, 0, MAXSPRITESONSCREEN },

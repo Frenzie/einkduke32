@@ -89,6 +89,10 @@ Enemies, items, signs, fences and your weapon are pictures in all three. The set
 "r_wireframe" in settings.cfg: 1, 2 and 0 in the order above. Maps that stack rooms over
 rooms always get the full textures.
 
+Bold enemies, in the same menu and on by default, draws living enemies darker and with a
+black line around them, so that they stand out from what is behind them
+("r_spriteoutline" in settings.cfg).
+
 Settings
 --------
 
