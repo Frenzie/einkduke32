@@ -114,11 +114,13 @@ static int numcontrols;
 
 static struct
 {
-    vec2_t center;
+    vec2_t center;  // of the ring that is drawn
     int radius;
-    int reach;  // how far from the centre a finger still takes hold of it
+    int reach;      // how far from the centre a finger still takes hold of the ring
+    vec2_t zone;    // a finger that lands left of and below this is on the pad too
     int holders;
-    vec2_t at;  // the finger, relative to the centre
+    vec2_t origin;  // where the pad is at rest for the finger on it
+    vec2_t at;      // the finger, relative to that
 } pad;
 
 static uint64_t functions_held, functions_sticky;
@@ -407,6 +409,9 @@ static void layout(vec2_t const canvas)
         int const bottom = canvas.y - unit * 12;
 
         pad.center = { margin + pad.radius + unit * 2, bottom - pad.radius - unit * 2 };
+        // The left of the screen below the row of buttons. Nothing else is there, and a
+        // thumb that misses the ring should not do something else instead.
+        pad.zone = { canvas.x * 9 / 20, margin + boxHalf.y * 2 + unit * 2 };
 
         int const radius = unit * 10;
         int const step   = radius * 2 + unit * 3;
@@ -658,13 +663,21 @@ static void finger_down(contact_t &contact)
         return;
     }
 
-    int const dx = contact.pos.x - pad.center.x, dy = contact.pos.y - pad.center.y;
-
-    if (pad.radius && !pad.holders && dx * dx + dy * dy <= pad.reach * pad.reach)
+    if (pad.radius && contact.pos.x < pad.zone.x && contact.pos.y > pad.zone.y)
     {
+        // A second thumb on the pad's side does nothing, rather than turn the view.
+        if (pad.holders)
+            return;
+
+        int const dx = contact.pos.x - pad.center.x, dy = contact.pos.y - pad.center.y;
+
+        // On the ring or close to it, the pad is the ring: where the finger lands says
+        // which way to go. Anywhere else the pad is where the finger landed, at rest,
+        // and moving the finger from there says it.
+        pad.origin    = dx * dx + dy * dy <= pad.reach * pad.reach ? pad.center : contact.pos;
         contact.owner = OWNER_PAD;
         pad.holders   = 1;
-        pad.at        = { dx, dy };
+        pad.at        = { contact.pos.x - pad.origin.x, contact.pos.y - pad.origin.y };
         return;
     }
 
@@ -676,7 +689,7 @@ static void finger_move(contact_t &contact, vec2_t const from)
     switch (contact.owner)
     {
         case OWNER_POINTER: send_pointer(contact.pos, -1); break;
-        case OWNER_PAD: pad.at = { contact.pos.x - pad.center.x, contact.pos.y - pad.center.y }; break;
+        case OWNER_PAD: pad.at = { contact.pos.x - pad.origin.x, contact.pos.y - pad.origin.y }; break;
         case OWNER_DRAG: drag_turn += contact.pos.x - from.x; break;
     }
 }
@@ -981,27 +994,56 @@ void einkTouchGetAnalog(int32_t *move, int32_t *turn, int32_t *drag)
 
     if (pad.holders && pad.radius)
     {
-        // nothing happens in the middle fifth, and the rim is full speed
-        auto const axis = [](int value) -> int32_t
+        // A thumb does not push straight up or straight sideways, and on a paper screen
+        // the view lags too far behind to correct by eye. So an axis counts in full
+        // only from the diagonal on, and not at all within some 24 degrees of the other
+        // axis: forward is forward, without a turn in it.
+        auto const gated = [](int value, int other) -> int
+        {
+            int const a = klabs(value), b = klabs(other);
+
+            if (a >= b)
+                return value;
+
+            // 115/256 is the tangent of those 24 degrees
+            return (int)((int64_t)value * clamp((a * 256 - b * 115) * 256 / (b * 141), 0, 256) / 256);
+        };
+
+        // nothing happens in the middle fifth, and `full` from it is full speed
+        auto const axis = [](int value, int full) -> int32_t
         {
             int const dead  = pad.radius / 5;
-            int const range = pad.radius - dead;
+            int const range = full - dead;
             int const size  = clamp(klabs(value) - dead, 0, range);
             return ksgn(value) * (size * 32767 / range);
         };
 
-        *move = -axis(pad.at.y);
+        // Walking is at full speed well before the rim: there is little use for a
+        // slow walk, and a thumb should not have to find the rim for a fast one.
+        *move = -axis(gated(pad.at.y, pad.at.x), pad.radius * 7 / 10);
 
         // Turning at the speed of a joystick would spin the view a quarter turn between
         // two frames of a paper screen. At the rim it gets a quarter turn a second, and
         // near the middle much less, for aiming.
-        int32_t const side = axis(pad.at.x);
+        int32_t const side = axis(gated(pad.at.x, pad.at.y), pad.radius);
         *turn = (int32_t)((int64_t)side * klabs(side) / 32767) * 3 / 10;
+
     }
 
-    // a drag across the whole screen is half a turn
+    if (g_einkLog)
+    {
+        static int32_t last_move, last_turn;
+
+        if (*move != last_move || *turn != last_turn)
+            LOG_F(INFO, "E-ink: pad at %d,%d: move %d, turn %d.", pad.at.x, pad.at.y, *move, *turn);
+
+        last_move = *move;
+        last_turn = *turn;
+    }
+
+    // a drag across the whole screen is a third of a turn
     vec2_t const canvas = einkGetCanvasSize();
-    *drag     = canvas.x ? drag_turn * 32768 / canvas.x : 0;
+    *drag     = canvas.x ? drag_turn * 21845 / canvas.x : 0;
     drag_turn = 0;
 }
 

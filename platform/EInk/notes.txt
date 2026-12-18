@@ -60,12 +60,15 @@ Playing
 Hold the reader on its side. While playing:
 
   bottom left    the movement pad: up and down walk, left and right turn. Further
-                 from the middle is faster.
+                 from the middle is faster. Straight up or down only walks: the view
+                 starts to turn once the thumb is well off to the side.
+  left side      a thumb that lands beside the ring works the pad too, from where it
+                 landed: move it up from there to walk forward, and so on
   bottom right   FIRE, JUMP, USE (open doors, press switches) and DUCK
   top right      GUN+ and GUN- (next and previous weapon), ITEM (use the selected
                  inventory item) and MAP
   top left       MENU
-  elsewhere      drag sideways to turn
+  elsewhere      drag sideways to turn, for aiming
 
 In menus, and on title and score screens, tap what you want. BACK (top left) goes back a
 menu or skips a screen, and OK (top right) confirms. Readers with page-turn buttons use
